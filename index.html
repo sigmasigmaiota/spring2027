@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research Methods in R, Spring 2027</title>
+<meta name="description" content="Assignments, data, videos, and cheat sheets for Research Methods in R, spring 2027.">
+<style>
+  :root {
+    --ink: #14213D;
+    --ink-soft: #4A5568;
+    --rule: #14213D;
+    --rule-light: #C9D1DC;
+    --link: #1F5FA8;
+    --link-hover: #154A85;
+    --fill: #F3F5F8;
+    --row-hover: #EAF0F8;
+    --paper: #FFFFFF;
+    --focus: #F2B705;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+    font-size: 17px;
+    line-height: 1.55;
+  }
+  a { color: var(--link); text-underline-offset: 2px; }
+  a:hover { color: var(--link-hover); }
+  a:focus-visible, .btn:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+  code {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 0.92em;
+    background: var(--fill);
+    padding: 0.08em 0.3em;
+    border-radius: 3px;
+  }
+  .wrap { max-width: 62rem; margin: 0 auto; padding: 0 1.25rem; }
+
+  /* Header */
+  header { padding: 3.5rem 0 2.25rem; border-bottom: 3px solid var(--rule); }
+  header h1 {
+    margin: 0;
+    font-size: clamp(2.1rem, 5vw, 3.25rem);
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    font-weight: 700;
+  }
+  header p.lede {
+    margin: 0.9rem 0 0;
+    max-width: 42rem;
+    font-size: 1.12rem;
+    color: var(--ink-soft);
+  }
+
+  section { padding: 2.5rem 0 0.5rem; }
+  h2 {
+    font-size: 1.45rem;
+    margin: 0 0 0.9rem;
+    letter-spacing: -0.01em;
+  }
+  h3 { font-size: 1.05rem; margin: 1.5rem 0 0.4rem; }
+  p { max-width: 44rem; margin: 0 0 0.9rem; }
+
+  /* Getting started: a real sequence */
+  ol.steps {
+    list-style: none;
+    counter-reset: step;
+    margin: 0;
+    padding: 0;
+    max-width: 44rem;
+  }
+  ol.steps li {
+    counter-increment: step;
+    position: relative;
+    padding: 0.2rem 0 0.95rem 2.6rem;
+  }
+  ol.steps li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 0.1rem;
+    width: 1.75rem;
+    height: 1.75rem;
+    border: 2px solid var(--ink);
+    border-radius: 50%;
+    font-weight: 700;
+    font-size: 0.9rem;
+    line-height: 1.5rem;
+    text-align: center;
+  }
+
+  /* The centerpiece: a journal-style table */
+  .table-wrap { margin-top: 0.4rem; }
+  .table-caption {
+    font-size: 0.98rem;
+    margin: 0 0 0.45rem;
+  }
+  .table-caption b { font-weight: 700; }
+  table.journal {
+    width: 100%;
+    border-collapse: collapse;
+    border-top: 2px solid var(--rule);
+    border-bottom: 2px solid var(--rule);
+    font-size: 0.97rem;
+  }
+  table.journal thead th {
+    text-align: left;
+    font-weight: 700;
+    padding: 0.6rem 0.75rem 0.55rem;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: bottom;
+  }
+  table.journal td {
+    padding: 0.95rem 0.75rem;
+    vertical-align: top;
+    border-bottom: 1px solid var(--rule-light);
+  }
+  table.journal tbody tr:last-child td { border-bottom: none; }
+  table.journal tbody tr:hover { background: var(--row-hover); }
+  table.journal th:first-child, table.journal td:first-child { padding-left: 0.25rem; }
+  .a-title { font-weight: 700; font-size: 1.05rem; display: block; }
+  .a-sub { color: var(--ink-soft); display: block; margin-top: 0.15rem; }
+  .due { white-space: nowrap; color: var(--ink-soft); }
+  .files { white-space: nowrap; }
+  .btn {
+    display: inline-block;
+    font-weight: 700;
+    font-size: 0.9rem;
+    text-decoration: none;
+    padding: 0.38rem 0.75rem;
+    border: 1.5px solid var(--link);
+    border-radius: 4px;
+    margin: 0 0.35rem 0.4rem 0;
+  }
+  .btn.read { background: var(--link); color: #fff; }
+  .btn.read:hover { background: var(--link-hover); border-color: var(--link-hover); color: #fff; }
+  .btn.get { color: var(--link); background: transparent; }
+  .btn.get:hover { background: var(--row-hover); }
+  .table-note {
+    font-size: 0.9rem;
+    color: var(--ink-soft);
+    margin-top: 0.55rem;
+    max-width: 50rem;
+  }
+
+  /* Lists of files and links */
+  ul.plain { list-style: none; margin: 0; padding: 0; max-width: 46rem; }
+  ul.plain li {
+    padding: 0.7rem 0;
+    border-bottom: 1px solid var(--rule-light);
+  }
+  ul.plain li:first-child { border-top: 1px solid var(--rule-light); }
+  ul.plain .what { display: block; color: var(--ink-soft); font-size: 0.95rem; margin-top: 0.1rem; }
+  .size { color: var(--ink-soft); font-size: 0.9rem; }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2.5rem; }
+  ol.videos { margin: 0; padding-left: 1.6rem; }
+  ol.videos li { padding: 0.28rem 0; }
+
+  pre {
+    background: var(--fill);
+    border-left: 3px solid var(--ink);
+    padding: 0.8rem 1rem;
+    overflow-x: auto;
+    max-width: 44rem;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 0.92rem;
+  }
+
+  footer {
+    margin-top: 3rem;
+    padding: 1.75rem 0 3rem;
+    border-top: 3px solid var(--rule);
+    display: flex;
+    gap: 1.5rem;
+    align-items: center;
+    color: var(--ink-soft);
+    font-size: 0.95rem;
+  }
+  footer img { width: 112px; height: 112px; flex: none; }
+
+  /* Narrow screens: the table becomes stacked rows */
+  @media (max-width: 760px) {
+    body { font-size: 16px; }
+    header { padding-top: 2.25rem; }
+    .two-col { grid-template-columns: 1fr; }
+    table.journal thead { display: none; }
+    table.journal, table.journal tbody, table.journal tr, table.journal td { display: block; width: 100%; }
+    table.journal tr { padding: 0.8rem 0; border-bottom: 1px solid var(--rule-light); }
+    table.journal tbody tr:last-child { border-bottom: none; }
+    table.journal td { border: none; padding: 0.2rem 0.25rem; }
+    table.journal td[data-label]::before {
+      content: attr(data-label) ": ";
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .files { white-space: normal; padding-top: 0.5rem !important; }
+    footer { flex-direction: column; align-items: flex-start; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>Research Methods in&nbsp;R<br>Spring 2027</h1>
+    <p class="lede">Three assignments that take you from a raw national survey to the three tables at the heart of most clinical papers: describing the sample, comparing groups, and modeling an outcome.</p>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section id="start" aria-labelledby="start-h">
+    <h2 id="start-h">Getting started</h2>
+    <ol class="steps">
+      <li><strong>Install R.</strong> Download it from <a href="https://www.r-project.org/">r-project.org</a>.</li>
+      <li><strong>Install RStudio.</strong> Download the free desktop version from <a href="https://posit.co/downloads">posit.co</a>.</li>
+      <li><strong>Make one folder for the course.</strong> Save each assignment's <code>.Rmd</code> file and the data files below into the same folder, and unzip <code>brfss2024tri.zip</code> there.</li>
+      <li><strong>Work through the assignment.</strong> Open the <code>.Rmd</code> file in RStudio. Keep the HTML version open in your browser as a reading copy: it shows the demonstration already run, with every output.</li>
+      <li><strong>Submit the completed <code>.Rmd</code> file to eMedley.</strong> You don't need to knit it.</li>
+    </ol>
+  </section>
+
+  <section id="assignments" aria-labelledby="assign-h">
+    <h2 id="assign-h">Assignments</h2>
+    <div class="table-wrap">
+      <p class="table-caption"><b>Table.</b> Assignments for spring 2027. Each one demonstrates every step on Behavioral Risk Factor Surveillance System (BRFSS) data, then repeats it for your own dataset.</p>
+      <table class="journal">
+        <thead>
+          <tr>
+            <th scope="col">Assignment</th>
+            <th scope="col">Methods</th>
+            <th scope="col">Due</th>
+            <th scope="col">Files</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="a-title">1. Recoding, the analytic sample, and Table 1</span><span class="a-sub">Recode race and ethnicity, sex, and insurance; define who is included; describe the sample.</span></td>
+            <td data-label="Methods">Recoding, missing data, survey weights, weighted and unweighted Table 1</td>
+            <td data-label="Due" class="due">TBD</td>
+            <td class="files">
+              <a class="btn read" href="assignments/Assignment_1_Recoding_Sample_Table1.html">Read</a><a class="btn get" href="assignments/Assignment_1_Recoding_Sample_Table1.Rmd" download>Download .Rmd</a>
+            </td>
+          </tr>
+          <tr>
+            <td><span class="a-title">2. Bivariate analyses and Table 2</span><span class="a-sub">Compare the exposed and unexposed groups on every variable, including the outcome.</span></td>
+            <td data-label="Methods">Chi-square test, <i>t</i>-test, analysis of variance (ANOVA), and their survey versions</td>
+            <td data-label="Due" class="due">TBD</td>
+            <td class="files">
+              <a class="btn read" href="assignments/Assignment_2_Bivariate_Table2.html">Read</a><a class="btn get" href="assignments/Assignment_2_Bivariate_Table2.Rmd" download>Download .Rmd</a>
+            </td>
+          </tr>
+          <tr>
+            <td><span class="a-title">3. Logistic regression and Table 3</span><span class="a-sub">Model the outcome, adding blocks of variables, and compare the exposure odds ratio across models.</span></td>
+            <td data-label="Methods">Logistic regression, odds ratios, survey-weighted models</td>
+            <td data-label="Due" class="due">TBD</td>
+            <td class="files">
+              <a class="btn read" href="assignments/Assignment_3_Logistic_Table3.html">Read</a><a class="btn get" href="assignments/Assignment_3_Logistic_Table3.Rmd" download>Download .Rmd</a>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="table-note"><b>Read</b> opens the formatted reading copy in your browser. <b>Download .Rmd</b> saves the file you work in and submit.</p>
+    </div>
+  </section>
+
+  <section id="data" aria-labelledby="data-h">
+    <h2 id="data-h">Data</h2>
+    <p>The demonstrations use the 2024 BRFSS for Connecticut, New Jersey, and New York: every respondent from the three states (59,792 people), with the survey weights unchanged. Save these files in your course folder.</p>
+    <ul class="plain">
+      <li><a href="data/brfss2024tri.zip" download>brfss2024tri.zip</a> <span class="size">(6.7 MB)</span>
+        <span class="what">The data for Assignment 1. Unzip it to get <code>brfss2024tri.csv</code>.</span></li>
+      <li><a href="data/brfss_clean.rds" download>brfss_clean.rds</a> <span class="size">(1.1 MB)</span>
+        <span class="what">The cleaned data that Assignments 2 and 3 start from. Assignment 1 creates this file; download it if you need a fresh copy.</span></li>
+      <li><a href="data/brfss2024codebook.html">BRFSS 2024 codebook</a> <span class="size">(opens in your browser)</span>
+        <span class="what">What every variable and value means.</span></li>
+    </ul>
+  </section>
+
+  <section id="packages" aria-labelledby="pkg-h">
+    <h2 id="pkg-h">R packages</h2>
+    <p>Install these once, in the RStudio console. The assignments load them with <code>library()</code>.</p>
+<pre>install.packages(c('tidyverse', 'survey', 'gtsummary', 'broom.helpers'))</pre>
+    <p>Packages come from the Comprehensive R Archive Network (CRAN), which reviews and tests each package before release.</p>
+  </section>
+
+  <section id="learn" aria-labelledby="learn-h">
+    <h2 id="learn-h">Videos and cheat sheets</h2>
+    <div class="two-col">
+      <div>
+        <h3>Video tutorials</h3>
+        <ol class="videos">
+          <li><a href="https://vimeo.com/1220660708?fl=ip&amp;fe=ec&amp;share=copy">Introduction to R</a></li>
+          <li><a href="https://vimeo.com/1220660709?fl=ip&amp;fe=ec&amp;share=copy">The console</a></li>
+          <li><a href="https://vimeo.com/1220660711?fl=ip&amp;fe=ec&amp;share=copy">Vectors</a></li>
+          <li><a href="https://vimeo.com/1220660710?fl=ip&amp;fe=ec&amp;share=copy">Help and hashes</a></li>
+          <li><a href="https://vimeo.com/1220660719?fl=ip&amp;fe=ec&amp;share=copy">Errors</a></li>
+          <li><a href="https://vimeo.com/1220660748?fl=ip&amp;fe=ec&amp;share=copy">Scripts</a></li>
+          <li><a href="https://vimeo.com/1220660753?fl=ip&amp;fe=ec&amp;share=copy">Packages</a></li>
+          <li><a href="https://vimeo.com/1220660760?fl=ip&amp;fe=ec&amp;share=copy">Working with data</a></li>
+        </ol>
+      </div>
+      <div>
+        <h3>Cheat sheets</h3>
+        <ul class="plain">
+          <li><a href="resources/R_rstudio-ide.pdf">RStudio IDE</a></li>
+          <li><a href="resources/R_data-transformation.pdf">Data transformation (dplyr)</a></li>
+          <li><a href="resources/R_tidyr.pdf">Tidying data (tidyr)</a></li>
+          <li><a href="resources/R_data-visualization.pdf">Data visualization (ggplot2)</a></li>
+          <li><a href="resources/R_strings.pdf">Strings (stringr)</a></li>
+        </ul>
+        <p style="margin-top:0.8rem">More cheat sheets: <a href="https://rstudio.github.io/cheatsheets/">rstudio.github.io/cheatsheets</a></p>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<div class="wrap">
+  <footer>
+    <img src="resources/QRCODEspring2027.png" alt="QR code linking to this page">
+    <p>Scan to open this page on your phone. Files are also available on <a href="https://github.com/sigmasigmaiota/spring2027">GitHub</a>.</p>
+  </footer>
+</div>
+
+</body>
+</html>

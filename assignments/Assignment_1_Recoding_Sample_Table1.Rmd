@@ -1,0 +1,1722 @@
+---
+title: "Research Methods in R, Assignment 1: Recoding, Defining the Analytic Sample, and Table 1"
+geometry: margin=0.5in
+mainfont: Arial
+monofont: Consolas
+fontsize: 11pt
+output:
+  html_document:
+    toc: true
+    toc_float: true
+  word_document: default
+  pdf_document:
+    latex_engine: xelatex
+---
+
+```{r setup, include=FALSE}
+
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+
+```
+
+
+########################################################################
+
+########################################################################
+
+# START HERE
+
+------------------------------------------------------------------------
+
+# What you will do in Assignment 1
+
+1. Recode three variables every project includes: race and ethnicity, sex, and health insurance.
+2. Recode your exposure, outcome, and covariates, and keep only the columns you need.
+3. Define your analytic sample (who is included) and decide how to handle missing data.
+4. Build Table 1 two ways, unweighted and weighted, and compare them.
+
+
+------------------------------------------------------------------------
+
+# How this file is organized
+
+Part A (demonstration) works through every step with the Behavioral Risk Factor Surveillance System (BRFSS) 2024 file for Connecticut, New Jersey, and New York. Read it, run each chunk, and look at the output.
+
+Part B (your project) repeats each step for your own dataset. Step B4 matches Step A4, Step B5 matches Step A5, and so on.
+
+Two files. The HTML file is a reading copy: it shows Part A already run, with all of its output. Do your work in the .Rmd file.
+
+Every step uses the same labels:
+
+- Goal: What the step does, in one sentence
+- How it works: What the new functions do
+- Check: What to look for in the output
+- Change these: (Part B) What to edit in the Part A code
+- Hint: (Part B) A fill-in-the-blank version of the code. Replace every ___, then adjust it to fit your data
+- Your code: (Part B) The empty chunk where your code goes
+- Your answer: (Part B) A question to answer in a sentence or two
+
+
+------------------------------------------------------------------------
+
+# RStudio tips
+
+- Jump to a step: click the Outline button (top right of this editor pane), or the menu at the bottom left of the editor.
+- Run one chunk: click the green arrow at the top right of the chunk, or press Ctrl+Shift+Enter (Mac: Cmd+Shift+Return).
+- Run one line: put the cursor on the line and press Ctrl+Enter (Mac: Cmd+Return).
+- Run every chunk above this one: press Ctrl+Alt+P (Mac: Cmd+Option+P). Chunks depend on earlier chunks, so after restarting RStudio, run the earlier chunks first.
+- Can't find the data file? Put the data file in the same folder as this .Rmd file, then choose Session > Set Working Directory > To Source File Location.
+- Comments: any text after # inside a chunk is a note for people. R ignores it.
+
+
+------------------------------------------------------------------------
+
+# When you finish
+
+Save your completed .Rmd file and submit it. You don't need to knit it.
+
+If a chunk gives an error you can't fix, leave the code in place and write a note about what you tried.
+
+Running Step A16 (the weighted Table 1) takes several minutes. Step A16 explains why. Every other chunk runs in seconds.
+
+
+------------------------------------------------------------------------
+
+# About the data: a subset of the national BRFSS file
+
+- brfss2024tri.csv is a subset of the full 2024 BRFSS file, which has 457,670 respondents from every state and several territories.
+- The subset keeps every respondent from Connecticut, New Jersey, and New York (59,792 people) and every column, including the survey weights, strata, and primary sampling units (PSUs), unchanged.
+- The weights still work for this subset. BRFSS calculates weights separately for each state, and no stratum crosses a state line. Keeping whole states leaves the weights valid.
+- Added up, the weights in this file equal the estimated number of adults in the three states: about 25.9 million.
+- Weighted estimates from this file match the Centers for Disease Control and Prevention (CDC) published 2024 estimates for each state. For example, diabetes: Connecticut 11.7%, New Jersey 10.8%, and New York 12.3%.
+- Do not make your own subset of the rows (for example, one age group) before building the survey design. Build the design from every respondent, then restrict it with subset() (Step A15).
+
+Step A14 explains what the weights are and how they change percentages.
+
+
+------------------------------------------------------------------------
+
+# The demonstration research question
+
+Among adults in Connecticut, New Jersey, and New York, is diabetes associated with ever having coronary heart disease (CHD) or a myocardial infarction (MI, heart attack)?
+
+- Exposure: ever told by a health professional that they have diabetes
+- Outcome: ever reported CHD or MI
+- Covariates: age, sex, race and ethnicity, health insurance, education, household income, smoking, physical activity, and body mass index (BMI)
+
+Note on names: the course BRFSS file drops the leading underscore in codebook names. The codebook variable _RACEGR3 is the column RACEGR3.
+
+
+########################################################################
+
+########################################################################
+
+# PART A: DEMONSTRATION (BRFSS 2024)
+
+------------------------------------------------------------------------
+
+# A1. Load packages
+
+Goal: Load the three packages used all semester.
+
+How it works
+
+- tidyverse: reading, recoding, and selecting data.
+- survey: analyses that use the survey weights.
+- gtsummary: publication-style tables.
+- Install a package once per computer: remove the # in front of install.packages(), run the line, then put the # back.
+- Load packages with library() every session.
+
+________________________________________________________________________
+
+```{r a01-packages}
+
+# install.packages(c('tidyverse', 'survey', 'gtsummary'))   # run once
+
+library(tidyverse)
+library(survey)
+library(gtsummary)
+
+```
+
+More help:
+
+- survey: https://cran.r-project.org/package=survey
+- gtsummary: https://www.danieldsjoberg.com/gtsummary/
+
+
+------------------------------------------------------------------------
+
+# A2. Read the data
+
+Goal: Read brfss2024tri.csv into a dataframe named brtri.
+
+How it works
+
+- read.csv() reads a comma-separated values (CSV) file.
+- If the file is in a different folder, give the full path with forward slashes, for example "C:/Users/name/Documents/brfss2024tri.csv".
+- nrow() and ncol() count rows and columns.
+
+________________________________________________________________________
+
+```{r a02-read}
+
+brtri <- read.csv("brfss2024tri.csv")   # read the file
+
+nrow(brtri)   # number of rows (respondents)
+ncol(brtri)   # number of columns (variables)
+
+```
+
+Check: 59,792 rows. A smaller number means the file didn't load completely.
+
+
+------------------------------------------------------------------------
+
+# A3. Read the codebook first
+
+Goal: Know what every value means before changing anything.
+
+Terms used in this assignment
+
+- Source variable: the original column in the data (example: RACEGR3)
+- Value: a number stored in the source variable (example: 5)
+- Value label: what a value means, from the codebook (example: 5 = Hispanic)
+- New variable: the column you create by recoding (example: RACEETH)
+- Category (level): a group in the new variable. factor() calls these levels (example: "Hispanic")
+
+For each source variable, find it in the codebook and note:
+
+1. Which values are real answers.
+2. Which values mean "Don't know," "Refused," or "Not asked." These become NA (missing).
+3. Which values to group into the same category, and why.
+
+Race and ethnicity (_RACEGR3, column RACEGR3): five-level race and ethnicity category
+
+- 1 = White only, Non-Hispanic
+- 2 = Black only, Non-Hispanic
+- 3 = Other race only, Non-Hispanic
+- 4 = Multiracial, Non-Hispanic
+- 5 = Hispanic
+- 9 = Don't know/Not sure/Refused
+
+Sex (SEXVAR): sex of respondent
+
+- 1 = Male
+- 2 = Female
+
+Health insurance (PRIMINS2): What is the current primary source of your health care coverage?
+
+- 1 = A plan purchased through an employer or union
+- 2 = A private nongovernmental plan that you or another family member buys on your own
+- 3 = Medicare
+- 4 = Medigap
+- 5 = Medicaid
+- 6 = Children's Health Insurance Program (CHIP)
+- 7 = Military related health care: TRICARE, Veterans Affairs (VA) health care, or CHAMPVA
+- 8, 9, 10 = Other government and state-sponsored programs (see codebook)
+- 88 = No coverage of any type
+- 77 = Don't know/Not sure
+- 99 = Refused
+
+How it works
+
+- table() counts how many rows have each value.
+- useNA = "ifany" also counts missing values (NA).
+
+________________________________________________________________________
+
+```{r a03-raw-counts}
+
+table(brtri$RACEGR3, useNA = "ifany")
+table(brtri$SEXVAR, useNA = "ifany")
+table(brtri$PRIMINS2, useNA = "ifany")
+
+```
+
+Check: Every value in the output appears in the codebook table.
+
+
+------------------------------------------------------------------------
+
+# A4. Recode race and ethnicity
+
+Goal: Turn the numeric values in the source variable RACEGR3 into a new variable with labeled categories, RACEETH.
+
+How it works
+
+- case_when() checks each line in order. For the first condition that is TRUE, it returns the label after the tilde (~).
+- A row that matches no line becomes NA. The value 9 (Don't know/Refused) becomes NA without a line of its own.
+- factor() makes the variable categorical. levels sets the order of the categories.
+- The first level is the reference group in regression models (Assignment 3).
+
+________________________________________________________________________
+
+```{r a04-race}
+
+# Step 1: numeric values -> text labels
+brtri$RACEETH <- case_when(brtri$RACEGR3 == 1 ~ "White, non-Hispanic",
+                           brtri$RACEGR3 == 2 ~ "Black, non-Hispanic",
+                           brtri$RACEGR3 == 5 ~ "Hispanic",
+                           brtri$RACEGR3 == 3 ~ "Other race, non-Hispanic",
+                           brtri$RACEGR3 == 4 ~ "Multiracial, non-Hispanic")
+
+# Step 2: text labels -> factor, with the category order set by levels
+brtri$RACEETH <- factor(brtri$RACEETH,
+                        levels = c("White, non-Hispanic",
+                                   "Black, non-Hispanic",
+                                   "Hispanic",
+                                   "Other race, non-Hispanic",
+                                   "Multiracial, non-Hispanic"))
+
+# Step 3: check -- source values (rows) by new categories (columns)
+table(brtri$RACEGR3, brtri$RACEETH, useNA = "ifany")
+
+```
+
+Check: Every value in the source variable (row) is represented in exactly one category (column). The value 9 is counted in the NA column.
+
+Another way: last semester's logical indexing gives the same result. Use whichever is easier for you to read.
+
+________________________________________________________________________
+
+```{r a04-race-alt, eval=FALSE}
+
+brtri$RACEETH <- NA
+brtri$RACEETH[brtri$RACEGR3 == 1] <- "White, non-Hispanic"
+brtri$RACEETH[brtri$RACEGR3 == 2] <- "Black, non-Hispanic"
+# ...and so on for values 5, 3, and 4, followed by factor()
+
+```
+
+More help:
+
+- case_when(): https://dplyr.tidyverse.org/reference/case_when.html
+- factor(): https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor
+
+
+------------------------------------------------------------------------
+
+# A5. Recode sex
+
+Goal: Create SEX with the labels "Male" and "Female."
+
+Good to know: most national surveys in this course record sex, not gender identity, even when the variable is labeled "gender." Name the new variable for what the question measures.
+
+________________________________________________________________________
+
+```{r a05-sex}
+
+brtri$SEX <- case_when(brtri$SEXVAR == 1 ~ "Male",
+                       brtri$SEXVAR == 2 ~ "Female")
+brtri$SEX <- factor(brtri$SEX, levels = c("Male", "Female"))
+
+table(brtri$SEXVAR, brtri$SEX, useNA = "ifany")   # check
+
+```
+
+Check: The value 1 lines up with Male, and the value 2 with Female.
+
+
+------------------------------------------------------------------------
+
+# A6. Recode health insurance
+
+Goal: Collapse 11 insurance values into 5 categories, INSUR.
+
+How it works
+
+- %in% checks whether a value is one of several values. brtri$PRIMINS2 %in% c(1, 2) is TRUE for the value 1 or the value 2.
+- Medigap (value 4) adds to Medicare, so it is grouped with Medicare.
+- The values 77 and 99 match no line and become NA.
+
+________________________________________________________________________
+
+```{r a06-insurance}
+
+brtri$INSUR <- case_when(brtri$PRIMINS2 %in% c(1, 2)     ~ "Private",
+                         brtri$PRIMINS2 %in% c(3, 4)     ~ "Medicare",
+                         brtri$PRIMINS2 %in% c(5, 6, 9)  ~ "Medicaid or state plan",
+                         brtri$PRIMINS2 %in% c(7, 8, 10) ~ "Military or other government",
+                         brtri$PRIMINS2 == 88            ~ "Uninsured")
+
+brtri$INSUR <- factor(brtri$INSUR,
+                      levels = c("Private",
+                                 "Medicare",
+                                 "Medicaid or state plan",
+                                 "Military or other government",
+                                 "Uninsured"))
+
+table(brtri$PRIMINS2, brtri$INSUR, useNA = "ifany")   # check
+
+```
+
+Check: The values 77 and 99 fall in NA. Every other value in the source variable is represented in exactly one category.
+
+More help:
+
+- %in%: https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/match
+
+
+------------------------------------------------------------------------
+
+# A7. Recode age
+
+Goal: Keep age in years (AGE) and add age groups (AGEGRP).
+
+How it works
+
+- AGE80 is age in years. Everyone 80 or older is coded 80.
+- cut() turns a number into groups. breaks = c(17, 44, 64, Inf) makes 18 to 44, 45 to 64, and 65 and older. Each group includes its upper break.
+- breaks always has one more value than labels.
+
+________________________________________________________________________
+
+```{r a07-age}
+
+brtri$AGE <- brtri$AGE80
+brtri$AGEGRP <- cut(brtri$AGE80,
+                    breaks = c(17, 44, 64, Inf),
+                    labels = c("18-44", "45-64", "65 and older"))
+
+summary(brtri$AGE)                      # check: minimum 18, maximum 80
+table(brtri$AGEGRP, useNA = "ifany")    # check: three groups
+
+```
+
+More help:
+
+- cut(): https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/cut
+
+
+------------------------------------------------------------------------
+
+# A8. Recode the exposure and the outcome
+
+Goal: Create DIABETES (exposure) and CHDMI (outcome).
+
+Exposure, diabetes (DIABETE4)
+
+- 1 = Yes  ->  Diabetes
+- 2 = Yes, but female told only during pregnancy  ->  No diabetes
+- 3 = No  ->  No diabetes
+- 4 = No, pre-diabetes or borderline diabetes  ->  No diabetes
+- 7, 9 = Don't know, Refused  ->  NA
+
+Outcome, CHD or MI (_MICHD, column MICHD)
+
+- 1 = Reported having MI or CHD  ->  Yes
+- 2 = Did not report having MI or CHD  ->  No
+- blank = Not asked or missing  ->  NA
+
+Good to know
+
+- Grouping the values 2, 3, and 4 as "No diabetes" is a decision. Decisions like this belong in your methods section.
+- Put the unexposed group ("No diabetes") and the "No" outcome first in levels. They become the reference groups.
+
+________________________________________________________________________
+
+```{r a08-exposure-outcome}
+
+# Exposure
+brtri$DIABETES <- case_when(brtri$DIABETE4 == 1            ~ "Diabetes",
+                            brtri$DIABETE4 %in% c(2, 3, 4) ~ "No diabetes")
+brtri$DIABETES <- factor(brtri$DIABETES, levels = c("No diabetes", "Diabetes"))
+
+# Outcome
+brtri$CHDMI <- case_when(brtri$MICHD == 1 ~ "Yes",
+                         brtri$MICHD == 2 ~ "No")
+brtri$CHDMI <- factor(brtri$CHDMI, levels = c("No", "Yes"))
+
+# Checks
+table(brtri$DIABETE4, brtri$DIABETES, useNA = "ifany")
+table(brtri$MICHD, brtri$CHDMI, useNA = "ifany")
+
+```
+
+
+------------------------------------------------------------------------
+
+# A9. Recode the other covariates
+
+Goal: Recode education, income, smoking, physical activity, body mass index (BMI), and state.
+
+The pattern is the same every time: codebook, case_when(), factor(), check.
+
+- Education (_EDUCAG): 1 = Less than high school, 2 = High school graduate, 3 = Some college, 4 = College graduate, 9 = missing
+- Income (_INCOMG1): 1 = Less than \$15,000 up to 7 = \$200,000 or more, 9 = missing. Collapsed to 4 groups
+- Smoking (_SMOKER3): 1 = Current, every day; 2 = Current, some days; 3 = Former; 4 = Never; 9 = missing
+- Physical activity (_TOTINDA): 1 = Any in past 30 days, 2 = None, 9 = missing
+- BMI (_BMI5): Two implied decimals: 2737 means 27.37 kg/m²
+- BMI group (_BMI5CAT): 1 = Underweight, 2 = Normal weight, 3 = Overweight, 4 = Obesity
+- State (STATE): 9 = Connecticut, 34 = New Jersey, 36 = New York
+
+________________________________________________________________________
+
+```{r a09-covariates}
+
+# Education
+brtri$EDUC <- case_when(brtri$EDUCAG == 1 ~ "Less than high school",
+                        brtri$EDUCAG == 2 ~ "High school graduate",
+                        brtri$EDUCAG == 3 ~ "Some college",
+                        brtri$EDUCAG == 4 ~ "College graduate")
+brtri$EDUC <- factor(brtri$EDUC,
+                     levels = c("Less than high school", "High school graduate",
+                                "Some college", "College graduate"))
+
+# Income: 7 groups collapsed to 4
+brtri$INCOME <- case_when(brtri$INCOMG1 %in% c(1, 2) ~ "Less than $25,000",
+                          brtri$INCOMG1 %in% c(3, 4) ~ "$25,000 to $49,999",
+                          brtri$INCOMG1 == 5         ~ "$50,000 to $99,999",
+                          brtri$INCOMG1 %in% c(6, 7) ~ "$100,000 or more")
+brtri$INCOME <- factor(brtri$INCOME,
+                       levels = c("Less than $25,000", "$25,000 to $49,999",
+                                  "$50,000 to $99,999", "$100,000 or more"))
+
+# Smoking: every day and some days combined as "Current"
+brtri$SMOKE <- case_when(brtri$SMOKER3 %in% c(1, 2) ~ "Current",
+                         brtri$SMOKER3 == 3         ~ "Former",
+                         brtri$SMOKER3 == 4         ~ "Never")
+brtri$SMOKE <- factor(brtri$SMOKE, levels = c("Never", "Former", "Current"))
+
+# Physical activity
+brtri$PHYSACT <- case_when(brtri$TOTINDA == 1 ~ "Yes",
+                           brtri$TOTINDA == 2 ~ "No")
+brtri$PHYSACT <- factor(brtri$PHYSACT, levels = c("Yes", "No"))
+
+# BMI: divide by 100 for the two implied decimals
+brtri$BMI <- brtri$BMI5 / 100
+brtri$BMICAT <- case_when(brtri$BMI5CAT == 1 ~ "Underweight",
+                          brtri$BMI5CAT == 2 ~ "Normal weight",
+                          brtri$BMI5CAT == 3 ~ "Overweight",
+                          brtri$BMI5CAT == 4 ~ "Obesity")
+brtri$BMICAT <- factor(brtri$BMICAT,
+                       levels = c("Underweight", "Normal weight",
+                                  "Overweight", "Obesity"))
+
+# State
+brtri$STATENAME <- case_when(brtri$STATE == 9  ~ "Connecticut",
+                             brtri$STATE == 34 ~ "New Jersey",
+                             brtri$STATE == 36 ~ "New York")
+
+# Checks
+table(brtri$INCOMG1, brtri$INCOME, useNA = "ifany")
+table(brtri$SMOKER3, brtri$SMOKE, useNA = "ifany")
+summary(brtri$BMI)
+
+```
+
+
+------------------------------------------------------------------------
+
+# A10. Count missing data and decide what to do
+
+Goal: See how much is missing for each variable, then choose a rule for each one.
+
+How it works
+
+- is.na() is TRUE for each missing value.
+- colSums() adds up the TRUEs in each column: the number missing.
+- colMeans() gives the proportion missing. Multiply by 100 for a percent.
+
+________________________________________________________________________
+
+```{r a10-missing}
+
+myvars <- c("DIABETES", "CHDMI", "AGE", "SEX", "RACEETH", "INSUR",
+            "EDUC", "INCOME", "SMOKE", "PHYSACT", "BMI")
+
+colSums(is.na(brtri[, myvars]))                    # number missing
+round(colMeans(is.na(brtri[, myvars])) * 100, 1)   # percent missing
+
+```
+
+Check: Income is missing for about 1 in 5 respondents. Everything else is under 12%.
+
+Three common choices for missing data
+
+- Complete-case analysis: Keep only people with no missing values. Trade-off: Simple, but drops people, and the people dropped may differ from those kept.
+- A "missing" category: Add a category such as "Don't know/Refused/Missing". Trade-off: Keeps everyone. Works for categorical variables only.
+- Multiple imputation: Predict missing values from other variables. Trade-off: Most rigorous. Beyond this course.
+
+The rules used in the demonstration (state your rules in your methods section):
+
+1. Missing the exposure or outcome: excluded (Step A12).
+2. Missing income: kept, with a "Don't know/Refused/Missing" category.
+3. Missing other covariates: shown as "Missing" in Table 1, then complete-case analysis in Assignment 3.
+
+fct_na_value_to_level() turns NA into a named category of a factor:
+
+________________________________________________________________________
+
+```{r a10-missing-category}
+
+brtri$INCOME_M <- fct_na_value_to_level(brtri$INCOME,
+                                        level = "Don't know/Refused/Missing")
+
+table(brtri$INCOME, brtri$INCOME_M, useNA = "ifany")   # check
+
+```
+
+More help:
+
+- fct_na_value_to_level(): https://forcats.tidyverse.org/reference/fct_na_value_to_level.html
+
+
+------------------------------------------------------------------------
+
+# A11. Keep only the columns you need
+
+Goal: Make a smaller dataframe, brsel, with only the columns used in the analysis.
+
+How it works
+
+- select() keeps the columns you name, in that order.
+- Always keep the survey design columns (PSU, STSTR, LLCPWT). The weighted analyses need them, even though they never appear in a table.
+
+________________________________________________________________________
+
+```{r a11-select}
+
+brsel <- brtri %>%
+  select(SEQNO, STATENAME, PSU, STSTR, LLCPWT,          # ID and survey design
+         DIABETES, CHDMI,                               # exposure and outcome
+         AGE, AGEGRP, SEX, RACEETH, INSUR,              # demographics
+         EDUC, INCOME, INCOME_M, SMOKE, PHYSACT,        # other covariates
+         BMI, BMICAT)
+
+dim(brsel)    # rows and columns
+head(brsel)   # first 6 rows
+
+```
+
+More help:
+
+- select(): https://dplyr.tidyverse.org/reference/select.html
+
+
+------------------------------------------------------------------------
+
+# A12. Define the analytic sample
+
+Goal: Decide who is included, and count how many people each rule excludes.
+
+How it works
+
+- filter() keeps the rows where the condition is TRUE.
+- !is.na(DIABETES) means "diabetes is not missing."
+- Apply one rule at a time and record the count after each. Your methods section reports these numbers.
+
+________________________________________________________________________
+
+```{r a12-sample-flow}
+
+n0 <- nrow(brsel)                              # everyone
+step1 <- brsel %>% filter(!is.na(DIABETES))    # rule 1: known diabetes status
+n1 <- nrow(step1)
+step2 <- step1 %>% filter(!is.na(CHDMI))       # rule 2: known CHD/MI status
+n2 <- nrow(step2)
+
+data.frame(step     = c("All respondents", "Known diabetes status", "Known CHD/MI status"),
+           n        = c(n0, n1, n2),
+           excluded = c(NA, n0 - n1, n1 - n2))
+
+```
+
+Next, make a flag. INSAMPLE is 1 for people in the analytic sample and 0 for everyone else. The weighted analysis (Step A15) needs every row plus this flag.
+
+________________________________________________________________________
+
+```{r a12-sample-flag}
+
+brsel$INSAMPLE <- ifelse(!is.na(brsel$DIABETES) & !is.na(brsel$CHDMI), 1, 0)
+table(brsel$INSAMPLE)
+
+bran <- brsel %>% filter(INSAMPLE == 1)   # analytic sample, for unweighted analyses
+nrow(bran)
+
+```
+
+Check: The count of 1s in INSAMPLE equals nrow(bran) and the last n in the table above: 58,955.
+
+More help:
+
+- filter(): https://dplyr.tidyverse.org/reference/filter.html
+
+
+------------------------------------------------------------------------
+
+# A13. Table 1, unweighted
+
+Goal: Describe the analytic sample with counts and percentages of respondents.
+
+How it works
+
+- select() picks the variables for the table, in display order.
+- tbl_summary() builds the table: n (%) for categories, mean (standard deviation, SD) for numbers.
+- label gives each variable a readable name: VARIABLE ~ "Label".
+- missing_text names the row that counts missing values.
+
+________________________________________________________________________
+
+```{r a13-table1-unweighted}
+
+t1_unweighted <- bran %>%
+  select(DIABETES, CHDMI, AGE, SEX, RACEETH, INSUR,
+         EDUC, INCOME_M, SMOKE, PHYSACT, BMI) %>%
+  tbl_summary(
+    statistic = list(all_continuous()  ~ "{mean} ({sd})",
+                     all_categorical() ~ "{n} ({p}%)"),
+    digits    = list(all_continuous()  ~ 1,
+                     all_categorical() ~ c(0, 1)),
+    label     = list(DIABETES ~ "Diabetes",
+                     CHDMI    ~ "Coronary heart disease or myocardial infarction",
+                     AGE      ~ "Age, years",
+                     SEX      ~ "Sex",
+                     RACEETH  ~ "Race and ethnicity",
+                     INSUR    ~ "Health insurance",
+                     EDUC     ~ "Education",
+                     INCOME_M ~ "Household income",
+                     SMOKE    ~ "Smoking",
+                     PHYSACT  ~ "Any physical activity, past 30 days",
+                     BMI      ~ "Body mass index, kg/m\u00b2"),
+    missing_text = "Missing") %>%
+  bold_labels()
+
+t1_unweighted
+
+```
+
+Good to know: these numbers describe the people who answered the survey. BRFSS samples some groups more than others, so unweighted percentages do not describe all adults in the three states.
+
+More help:
+
+- tbl_summary(): https://www.danieldsjoberg.com/gtsummary/reference/tbl_summary.html
+
+
+------------------------------------------------------------------------
+
+# A14. How the survey weights work
+
+Goal: Understand what a weight is, and see how weights change percentages.
+
+What a weight is
+
+- Each respondent has a final weight, LLCPWT: roughly, the number of adults in that state the respondent represents.
+- BRFSS does not survey everyone equally. Some groups are surveyed at higher rates, and some groups answer more often than others (for example, older adults).
+- CDC calculates the weights so that, added up, respondents match each state's adult population by age, sex, race and ethnicity, education, and other characteristics. Respondents from groups that answered less often get larger weights, and respondents from groups that answered more often get smaller weights.
+
+How weights change a percentage
+
+- Unweighted percent = (number of respondents in the group) / (number of all respondents)
+- Weighted percent = (sum of the weights in the group) / (sum of all the weights)
+
+A small example: 2 respondents, one with diabetes and one without.
+
+- Respondent 1: diabetes Yes, weight 500
+- Respondent 2: diabetes No, weight 1,500
+
+- Unweighted: 1 of 2 respondents = 50% have diabetes.
+- Weighted: 500 of 2,000 adults = 25% have diabetes.
+
+The respondent with diabetes counts for fewer adults, so the weighted percent is lower.
+
+How it works in R
+
+- prop.table(table(...)) gives the percent of respondents (every row counts as 1).
+- xtabs(LLCPWT ~ VARIABLE) adds up the weights in each group, so prop.table() of it gives the percent of adults.
+
+Example 1: state. New York surveyed far more people than the other two states, relative to its size.
+
+________________________________________________________________________
+
+```{r a14-weights-state}
+
+round(prop.table(table(brsel$STATENAME)) * 100, 1)                        # % of respondents
+round(prop.table(xtabs(LLCPWT ~ STATENAME, data = brsel)) * 100, 1)       # % of adults
+xtabs(LLCPWT ~ STATENAME, data = brsel)                                   # adults represented
+
+```
+
+Check: New York is 73% of respondents but 60% of adults. New Jersey is 15% of respondents but 29% of adults. The weights correct for this. The last line shows the adults each state represents: about 2.9 million (Connecticut), 7.4 million (New Jersey), and 15.6 million (New York).
+
+Example 2: insurance.
+
+________________________________________________________________________
+
+```{r a14-weights-demo}
+
+round(prop.table(table(bran$INSUR)) * 100, 1)                    # % of respondents
+round(prop.table(xtabs(LLCPWT ~ INSUR, data = bran)) * 100, 1)   # % of adults
+
+```
+
+Check: Medicare is higher unweighted than weighted. Older adults answer surveys more often, and the weights correct for this.
+
+Good to know
+
+- Weights change percentages and means. They do not change how many people answered.
+- The strata and PSUs (Step A15) change the standard errors and p-values, not the percentages.
+
+More help:
+
+- xtabs(): https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/xtabs
+
+
+------------------------------------------------------------------------
+
+# A15. Create the survey design object
+
+Goal: Store the data together with the survey design, so R can calculate weighted estimates and correct standard errors.
+
+How it works
+
+- ids = ~PSU: Primary sampling units (PSUs), the clusters
+- strata = ~STSTR: Strata
+- weights = ~LLCPWT: The final weight
+- nest = TRUE: PSU numbers repeat across strata. This keeps them separate
+
+- options(survey.lonely.psu = "adjust") handles strata that have only one PSU.
+- Important: build the design from every respondent (brsel), then restrict it with subset(). Filtering first gives wrong standard errors.
+
+________________________________________________________________________
+
+```{r a15-design}
+
+options(survey.lonely.psu = "adjust")
+
+brdes <- svydesign(ids = ~PSU, strata = ~STSTR, weights = ~LLCPWT,
+                   nest = TRUE, data = brsel)       # 1. every respondent
+
+brdes_an <- subset(brdes, INSAMPLE == 1)            # 2. then restrict
+
+brdes_an
+
+```
+
+Good to know: most BRFSS PSUs contain one respondent, so R describes the design as "Stratified Independent Sampling." That is expected for BRFSS. In NHANES or the National Health Interview Survey (NHIS), each PSU contains many people.
+
+svymean() is the weighted version of mean(). For a categorical variable, it gives weighted proportions, each with a standard error (SE):
+
+________________________________________________________________________
+
+```{r a15-svymean}
+
+svymean(~INSUR, brdes_an, na.rm = TRUE)   # matches the weighted % in Step A14
+svymean(~AGE, brdes_an, na.rm = TRUE)     # weighted mean age
+
+```
+
+More help:
+
+- svydesign(): https://www.rdocumentation.org/packages/survey/versions/4.4-2/topics/svydesign
+- subset(): https://www.rdocumentation.org/packages/survey/versions/4.4-2/topics/subset.survey.design
+
+
+------------------------------------------------------------------------
+
+# A16. Table 1, weighted
+
+Goal: Build the same Table 1 with the survey weights.
+
+How it works
+
+- tbl_svysummary() is the survey version of tbl_summary(). It takes the design (brdes_an) instead of a dataframe.
+- include = c(...) picks the variables (instead of select()).
+- {n_unweighted} is the number of respondents, and {p} is the weighted percent.
+- The N at the top of the column is the estimated number of adults represented, not respondents.
+
+Why this chunk is slow (several minutes)
+
+- For every category of every variable, R calculates a weighted percentage and its standard error from the survey design. Table 1 has about 30 categories.
+- The standard errors use every stratum and PSU. In BRFSS, each respondent is their own PSU, so this file has 59,792 PSUs.
+- subset() (Step A15) does not delete rows. It keeps all 59,792 respondents in the design and gives the excluded ones no weight, so every calculation still runs over every row. This is what keeps the standard errors correct.
+- An unweighted table only counts rows, so it takes seconds.
+
+Run it once. The finished table is saved as t1_weighted, so you don't need to run this chunk again unless you change an earlier step (a recode or the sample). The cache=TRUE in the chunk header only matters when the file is knitted.
+
+________________________________________________________________________
+
+```{r a16-table1-weighted, cache=TRUE}
+
+t1_weighted <- brdes_an %>%
+  tbl_svysummary(
+    include   = c(DIABETES, CHDMI, AGE, SEX, RACEETH, INSUR,
+                  EDUC, INCOME_M, SMOKE, PHYSACT, BMI),
+    statistic = list(all_continuous()  ~ "{mean} ({sd})",
+                     all_categorical() ~ "{n_unweighted} ({p}%)"),
+    digits    = list(all_continuous()  ~ 1,
+                     all_categorical() ~ c(0, 1)),
+    label     = list(DIABETES ~ "Diabetes",
+                     CHDMI    ~ "Coronary heart disease or myocardial infarction",
+                     AGE      ~ "Age, years",
+                     SEX      ~ "Sex",
+                     RACEETH  ~ "Race and ethnicity",
+                     INSUR    ~ "Health insurance",
+                     EDUC     ~ "Education",
+                     INCOME_M ~ "Household income",
+                     SMOKE    ~ "Smoking",
+                     PHYSACT  ~ "Any physical activity, past 30 days",
+                     BMI      ~ "Body mass index, kg/m\u00b2"),
+    missing_stat = "{N_miss_unweighted}",
+    missing_text = "Missing") %>%
+  bold_labels()
+
+t1_weighted
+
+```
+
+More help:
+
+- tbl_svysummary(): https://www.danieldsjoberg.com/gtsummary/reference/tbl_svysummary.html
+
+
+------------------------------------------------------------------------
+
+# A17. Compare the two tables side by side
+
+Goal: See where the respondents differ from the adult population they represent.
+
+tbl_merge() puts tables next to each other. tab_spanner labels each half.
+
+________________________________________________________________________
+
+```{r a17-merge}
+
+tbl_merge(tbls = list(t1_unweighted, t1_weighted),
+          tab_spanner = c("**Unweighted, n (%)**",
+                          "**Weighted, n (weighted %)**"))
+
+```
+
+Check: Compare age, insurance, and race and ethnicity across the two halves.
+
+Good to know: the weighted half estimates all adults in the three states, and the unweighted half describes the people who answered. A manuscript should say which one Table 1 shows. For a national survey, the weighted version is usually expected.
+
+More help:
+
+- tbl_merge(): https://www.danieldsjoberg.com/gtsummary/reference/tbl_merge.html
+
+
+------------------------------------------------------------------------
+
+# A18. Save the cleaned data
+
+Goal: Save brsel so Assignments 2 and 3 can start from it.
+
+saveRDS() keeps the factor levels. A .csv file would lose them.
+
+________________________________________________________________________
+
+```{r a18-save}
+
+saveRDS(brsel, "brfss_clean.rds")
+
+```
+
+More help:
+
+- saveRDS(): https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/readRDS
+
+
+########################################################################
+
+########################################################################
+
+# PART B: YOUR PROJECT
+
+------------------------------------------------------------------------
+
+# Before you start
+
+Use these names so the later assignments need less editing:
+
+- brtri  ->  mydata (Your raw data)
+- brsel  ->  mysel (Your selected columns, all rows)
+- bran  ->  myan (Your analytic sample)
+- brdes, brdes_an  ->  mydes, mydes_an (Your survey design)
+
+Each Part B step has:
+
+1. Change these: what to edit in the Part A code.
+2. Hint: a fill-in-the-blank template. Replace every ___. The hint chunk never runs, so copy it into Your code first.
+3. Your code: an empty chunk. Copy the Part A code or the hint here, then edit it.
+
+About the hints. Each hint is a starting point, not a finished answer. It is written for a typical dataset and may not apply to your data as written. Expect to rewrite and adjust it:
+
+- Add or remove lines (for example, your variable may have more or fewer categories).
+- Change the values, value labels, and variable names to match your codebook.
+- Change the approach if your variable is a different type (for example, numeric instead of categorical).
+
+Where to find the common variables. Names change between survey years, so confirm each one in your codebook. Names in parentheses are already recoded in the course NHANES file.
+
+- Sex
+    - BRFSS 2024: SEXVAR
+    - NHANES 2021-2023: RIAGENDR (SEX)
+    - NHIS 2024 Sample Adult: SEX_A
+    - NAMCS 2019 / NHAMCS: SEX
+- Age
+    - BRFSS 2024: AGE80
+    - NHANES 2021-2023: RIDAGEYR (AGE)
+    - NHIS 2024 Sample Adult: AGEP_A
+    - NAMCS 2019 / NHAMCS: AGE
+- Race and ethnicity
+    - BRFSS 2024: RACEGR3
+    - NHANES 2021-2023: RIDRETH3 (RACEETH)
+    - NHIS 2024 Sample Adult: HISPALLP_A
+    - NAMCS 2019 / NHAMCS: RACERETH
+- Health insurance
+    - BRFSS 2024: PRIMINS2
+    - NHANES 2021-2023: HIQ011, HIQ032A-HIQ032I (INSUR)
+    - NHIS 2024 Sample Adult: COVER_A (under 65), COVER65_A (65+)
+    - NAMCS 2019 / NHAMCS: PAYTYPER (payment for the visit)
+- Weight
+    - BRFSS 2024: LLCPWT
+    - NHANES 2021-2023: WTINT2YR, WTMEC2YR, or WTPH2YR
+    - NHIS 2024 Sample Adult: WTFA_A
+    - NAMCS 2019 / NHAMCS: PATWT
+- Strata
+    - BRFSS 2024: STSTR
+    - NHANES 2021-2023: SDMVSTRA
+    - NHIS 2024 Sample Adult: PSTRAT
+    - NAMCS 2019 / NHAMCS: CSTRATM
+- PSU
+    - BRFSS 2024: PSU
+    - NHANES 2021-2023: SDMVPSU
+    - NHIS 2024 Sample Adult: PPSU
+    - NAMCS 2019 / NHAMCS: CPSUM
+- Each row is
+    - BRFSS 2024: an adult respondent
+    - NHANES 2021-2023: a participant (all ages)
+    - NHIS 2024 Sample Adult: a sample adult
+    - NAMCS 2019 / NHAMCS: a visit, not a patient
+
+NHANES is the National Health and Nutrition Examination Survey. NAMCS is the National Ambulatory Medical Care Survey, and NHAMCS is the National Hospital Ambulatory Medical Care Survey.
+
+Dataset not listed? Search its documentation for "weight," "strata," and "PSU" (or "cluster"). Not a survey (for example, a registry)? It has no weights. Write "Not applicable" and one sentence of explanation in Steps B14 to B17.
+
+
+------------------------------------------------------------------------
+
+# B1. Load packages
+
+Change these: nothing. Copy Step A1. Skip install.packages() if you already installed the packages.
+
+Your code:
+
+________________________________________________________________________
+
+```{r b01-packages}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B2. Read your data
+
+Change these
+
+- brtri  ->  mydata
+- "brfss2024tri.csv"  ->  your file name
+
+Not a .csv file? Use haven::read_xpt() for .xpt, haven::read_sas() for .sas7bdat, haven::read_dta() for Stata, or haven::read_sav() for SPSS.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b02-hint, eval=FALSE}
+
+mydata <- read.csv("___")   # your file name, in quotation marks
+
+nrow(mydata)
+ncol(mydata)
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b02-read}
+
+
+
+```
+
+Your answer: Rows: ___  Columns: ___
+
+
+------------------------------------------------------------------------
+
+# B3. Your variables, from your codebook
+
+Fill in these lines (they are plain text, outside any chunk):
+
+- Race and ethnicity: column name ________, values that become NA ________
+- Sex: column name ________, values that become NA ________
+- Health insurance: column name ________, values that become NA ________
+- Age: column name ________, values that become NA ________
+- Exposure: ________ (column name ________, values that become NA ________)
+- Outcome: ________ (column name ________, values that become NA ________)
+- Covariate: ________ (column name ________, values that become NA ________)
+- Covariate: ________ (column name ________, values that become NA ________)
+- Covariate: ________ (column name ________, values that become NA ________)
+- Design (weight, strata, PSU): column names ________
+
+Change these: in Step A3's code, change brtri to mydata, and RACEGR3, SEXVAR, and PRIMINS2 to your column names.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b03-hint, eval=FALSE}
+
+table(mydata$___, useNA = "ifany")   # race and ethnicity column
+table(mydata$___, useNA = "ifany")   # sex column
+table(mydata$___, useNA = "ifany")   # insurance column
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b03-raw-counts}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B4. Recode race and ethnicity
+
+Change these
+
+- every brtri  ->  mydata
+- RACEGR3  ->  your race and ethnicity column
+- the numbers after ==  ->  the values in your codebook
+- the labels in quotation marks  ->  the labels you want
+- levels = c(...)  ->  exactly your labels, largest group first
+
+- Keep the new name RACEETH.
+- You can have more or fewer lines than the demonstration. Small groups can be combined (for example, "Other race, including multiracial").
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b04-hint, eval=FALSE}
+
+mydata$RACEETH <- case_when(mydata$___ == ___ ~ "___",
+                            mydata$___ == ___ ~ "___",
+                            mydata$___ == ___ ~ "___",
+                            mydata$___ == ___ ~ "___")   # add or remove lines
+
+mydata$RACEETH <- factor(mydata$RACEETH,
+                         levels = c("___", "___", "___", "___"))
+
+table(mydata$___, mydata$RACEETH, useNA = "ifany")   # check
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b04-race}
+
+
+
+```
+
+Check: every value in the source variable is represented in exactly one category (column).
+
+
+------------------------------------------------------------------------
+
+# B5. Recode sex
+
+Change these: brtri to mydata, and SEXVAR to your sex column. Confirm the values in your codebook (usually 1 = Male, 2 = Female).
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b05-hint, eval=FALSE}
+
+mydata$SEX <- case_when(mydata$___ == ___ ~ "Male",
+                        mydata$___ == ___ ~ "Female")
+mydata$SEX <- factor(mydata$SEX, levels = c("Male", "Female"))
+
+table(mydata$___, mydata$SEX, useNA = "ifany")   # check
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b05-sex}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B6. Recode health insurance
+
+Change these
+
+- every brtri  ->  mydata
+- PRIMINS2  ->  your insurance column
+- the numbers after %in%  ->  the values in your codebook
+
+- Aim for 4 or 5 groups. Keep "Uninsured" (or "Self-pay") as its own group.
+- NHANES: INSUR already exists. Just run table(mydata$INSUR, useNA = "ifany").
+- NHIS: COVER_A is for adults under 65 and COVER65_A for 65 and older. Recode each one, then combine: `mydata$INSUR <- ifelse(mydata$AGEP_A < 65, mydata$INSUR_U65, mydata$INSUR_65)`, then factor().
+- NAMCS/NHAMCS: PAYTYPER is the expected payment for that visit, not the patient's insurance in general. Say this in your methods.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b06-hint, eval=FALSE}
+
+mydata$INSUR <- case_when(mydata$___ %in% c(___) ~ "Private",
+                          mydata$___ %in% c(___) ~ "Medicare",
+                          mydata$___ %in% c(___) ~ "Medicaid or state plan",
+                          mydata$___ %in% c(___) ~ "Other",
+                          mydata$___ == ___      ~ "Uninsured")
+
+mydata$INSUR <- factor(mydata$INSUR,
+                       levels = c("Private", "Medicare", "Medicaid or state plan",
+                                  "Other", "Uninsured"))
+
+table(mydata$___, mydata$INSUR, useNA = "ifany")   # check
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b06-insurance}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B7. Recode age
+
+Change these: brtri to mydata, AGE80 to your age column (both places), and the breaks and labels if your groups differ. NHANES adult analyses often start at age 20.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b07-hint, eval=FALSE}
+
+mydata$AGE <- mydata$___
+mydata$AGEGRP <- cut(mydata$___,
+                     breaks = c(___, ___, ___, Inf),   # one more than labels
+                     labels = c("___", "___", "___"))
+
+summary(mydata$AGE)
+table(mydata$AGEGRP, useNA = "ifany")
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b07-age}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B8. Recode your exposure and outcome
+
+Change these
+
+- every brtri  ->  mydata
+- DIABETE4  ->  your exposure column
+- MICHD  ->  your outcome column
+- DIABETES  ->  a short name for your exposure (for example, DEPRESSION)
+- CHDMI  ->  a short name for your outcome
+- values and labels  ->  the values and value labels in your codebook
+
+- Keep the unexposed group and the "No" outcome first in levels.
+- Continuous exposure or outcome (for example, a score)? Skip case_when(). Copy the column and set special values to NA, for example `mydata$SCORE[mydata$SCORE >= 77] <- NA`. To make groups, use cut() as in Step A7.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b08-hint, eval=FALSE}
+
+# Exposure
+mydata$___ <- case_when(mydata$___ %in% c(___) ~ "___",    # exposed
+                        mydata$___ %in% c(___) ~ "___")    # unexposed
+mydata$___ <- factor(mydata$___, levels = c("___", "___"))   # unexposed first
+
+# Outcome
+mydata$___ <- case_when(mydata$___ %in% c(___) ~ "Yes",
+                        mydata$___ %in% c(___) ~ "No")
+mydata$___ <- factor(mydata$___, levels = c("No", "Yes"))
+
+# Checks
+table(mydata$___, mydata$___, useNA = "ifany")   # original exposure, new exposure
+table(mydata$___, mydata$___, useNA = "ifany")   # original outcome, new outcome
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b08-exposure-outcome}
+
+
+
+```
+
+Your answer: Which values did you group into the same category, and why? (1 to 2 sentences)
+
+
+------------------------------------------------------------------------
+
+# B9. Recode your other covariates
+
+Change these: copy only the parts of Step A9 you need. Recode at least three covariates besides age, sex, race and ethnicity, and insurance. For each one:
+
+1. Change brtri to mydata and the original column name.
+2. Change the values and labels.
+3. Add a table() check (or summary() for a number).
+
+Implied decimals? Divide, as for BMI. Special values such as 777 or 999? Set them to NA first.
+
+Hint (one categorical covariate, and one number): fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b09-hint, eval=FALSE}
+
+# A categorical covariate
+mydata$___ <- case_when(mydata$___ %in% c(___) ~ "___",
+                        mydata$___ %in% c(___) ~ "___",
+                        mydata$___ %in% c(___) ~ "___")
+mydata$___ <- factor(mydata$___, levels = c("___", "___", "___"))
+table(mydata$___, mydata$___, useNA = "ifany")
+
+# A number with special values
+mydata$___ <- mydata$___
+mydata$___[mydata$___ >= ___] <- NA   # special values become NA
+summary(mydata$___)
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b09-covariates}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B10. Count missing data and decide what to do
+
+Change these: brtri to mydata, and the names in myvars <- c(...) to your exposure, outcome, and covariates. If you make a "missing" category, also copy the second chunk of Step A10 and change INCOME and INCOME_M.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b10-hint, eval=FALSE}
+
+myvars <- c("___", "___", "___", "___", "___", "___")   # your variable names
+
+colSums(is.na(mydata[, myvars]))
+round(colMeans(is.na(mydata[, myvars])) * 100, 1)
+
+# Optional: a "missing" category for one variable
+mydata$___ <- fct_na_value_to_level(mydata$___, level = "Don't know/Refused/Missing")
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b10-missing}
+
+
+
+```
+
+Your answer: My missing-data rules (follow the three rules in Step A10):
+
+1. Excluded:
+2. "Missing" category for:
+3. Complete-case analysis for:
+
+
+------------------------------------------------------------------------
+
+# B11. Keep only the columns you need
+
+Change these: brtri to mydata, brsel to mysel (3 places), and the columns inside select().
+
+Keep: an ID column, the survey design columns, your exposure, your outcome, and every recoded covariate.
+
+- NHANES: SEQN
+- NHIS: HHX
+- NAMCS/NHAMCS: none needed (each row is a visit)
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b11-hint, eval=FALSE}
+
+mysel <- mydata %>%
+  select(___,                 # ID
+         ___, ___, ___,       # weight, strata, PSU
+         ___, ___,            # exposure, outcome
+         AGE, AGEGRP, SEX, RACEETH, INSUR,
+         ___, ___, ___)       # other covariates
+
+dim(mysel)
+head(mysel)
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b11-select}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B12. Define your analytic sample
+
+Change these
+
+- brsel  ->  mysel
+- bran  ->  myan
+- DIABETES, CHDMI  ->  your exposure and outcome (in filter() and in the INSAMPLE line)
+
+- Extra rule (for example, age 20 and older)? Add a filter() line, an n, and a row in data.frame(). Add the same condition to the INSAMPLE line with &.
+- NHANES with exam or lab variables: add filter(WTMEC2YR > 0) (or WTPH2YR > 0). A weight of 0 means the person was not examined.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b12-hint, eval=FALSE}
+
+n0 <- nrow(mysel)
+step1 <- mysel %>% filter(!is.na(___))     # known exposure
+n1 <- nrow(step1)
+step2 <- step1 %>% filter(!is.na(___))     # known outcome
+n2 <- nrow(step2)
+
+data.frame(step     = c("All participants", "Known exposure", "Known outcome"),
+           n        = c(n0, n1, n2),
+           excluded = c(NA, n0 - n1, n1 - n2))
+
+mysel$INSAMPLE <- ifelse(!is.na(mysel$___) & !is.na(mysel$___), 1, 0)
+table(mysel$INSAMPLE)
+
+myan <- mysel %>% filter(INSAMPLE == 1)
+nrow(myan)
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b12-sample}
+
+
+
+```
+
+Check: the count of 1s in INSAMPLE equals nrow(myan).
+
+Your answer: Analytic sample: n = ___
+
+
+------------------------------------------------------------------------
+
+# B13. Table 1, unweighted
+
+Change these
+
+- bran  ->  myan
+- variables in select()  ->  your exposure, outcome, and covariates, in display order
+- label = list(...)  ->  one VARIABLE ~ "Label" line per variable
+
+Separate the label lines with commas, with no comma after the last one. Labels are words a reader understands, not column names.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b13-hint, eval=FALSE}
+
+t1_unweighted <- myan %>%
+  select(___, ___, AGE, SEX, RACEETH, INSUR, ___, ___) %>%
+  tbl_summary(
+    statistic = list(all_continuous()  ~ "{mean} ({sd})",
+                     all_categorical() ~ "{n} ({p}%)"),
+    digits    = list(all_continuous()  ~ 1,
+                     all_categorical() ~ c(0, 1)),
+    label     = list(___      ~ "___",
+                     ___      ~ "___",
+                     AGE      ~ "Age, years",
+                     SEX      ~ "Sex",
+                     RACEETH  ~ "Race and ethnicity",
+                     INSUR    ~ "Health insurance",
+                     ___      ~ "___",
+                     ___      ~ "___"),        # no comma after the last label
+    missing_text = "Missing") %>%
+  bold_labels()
+
+t1_unweighted
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b13-table1-unweighted}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B14. See what the weights do, with one variable
+
+Change these: copy the Example 2 chunk from Step A14. Change bran to myan, INSUR to any categorical variable in your Table 1 (both lines), and LLCPWT to your weight.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b14-hint, eval=FALSE}
+
+round(prop.table(table(myan$___)) * 100, 1)                  # unweighted %
+round(prop.table(xtabs(___ ~ ___, data = myan)) * 100, 1)    # weighted %: weight ~ variable
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b14-weights-demo}
+
+
+
+```
+
+Your answer: Where is the biggest difference between the unweighted and weighted percentages? (1 sentence)
+
+
+------------------------------------------------------------------------
+
+# B15. Create your survey design object
+
+Change these
+
+- PSU, STSTR, LLCPWT  ->  your PSU, strata, and weight columns
+- brsel  ->  mysel
+- brdes, brdes_an  ->  mydes, mydes_an
+- INSUR, AGE in svymean()  ->  a categorical and a numeric variable from your Table 1
+
+NHANES: rows with a weight of 0 can't be in the design. Use data = mysel[mysel$WTMEC2YR > 0, ] (with the weight you chose).
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b15-hint, eval=FALSE}
+
+options(survey.lonely.psu = "adjust")
+
+mydes <- svydesign(ids = ~___, strata = ~___, weights = ~___,
+                   nest = TRUE, data = mysel)
+
+mydes_an <- subset(mydes, INSAMPLE == 1)
+
+svymean(~___, mydes_an, na.rm = TRUE)   # a categorical variable
+svymean(~___, mydes_an, na.rm = TRUE)   # a numeric variable
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b15-design}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B16. Table 1, weighted
+
+Change these
+
+- brdes_an  ->  mydes_an
+- variables in include = c(...)  ->  the same variables as your Step B13 table
+- label = list(...)  ->  copy your label list from Step B13
+
+This chunk takes several minutes (see Step A16). Run it once.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b16-hint, eval=FALSE}
+
+t1_weighted <- mydes_an %>%
+  tbl_svysummary(
+    include   = c(___, ___, AGE, SEX, RACEETH, INSUR, ___, ___),
+    statistic = list(all_continuous()  ~ "{mean} ({sd})",
+                     all_categorical() ~ "{n_unweighted} ({p}%)"),
+    digits    = list(all_continuous()  ~ 1,
+                     all_categorical() ~ c(0, 1)),
+    label     = list(___ ~ "___"),      # paste your label list from Step B13
+    missing_stat = "{N_miss_unweighted}",
+    missing_text = "Missing") %>%
+  bold_labels()
+
+t1_weighted
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b16-table1-weighted}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B17. Compare your two tables side by side
+
+Change these: nothing, if you kept the names t1_unweighted and t1_weighted. Copy Step A17.
+
+Your code:
+
+________________________________________________________________________
+
+```{r b17-merge}
+
+
+
+```
+
+Your answer (2 to 3 sentences):
+
+1. Which characteristics differ most between the unweighted and weighted columns?
+2. Which version will you report as your Table 1?
+
+
+------------------------------------------------------------------------
+
+# B18. Save your cleaned data
+
+Change these: brsel to mysel, and "brfss_clean.rds" to "mydata_clean.rds".
+
+Assignments 2 and 3 start from this file. Make sure this chunk runs without an error.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b18-hint, eval=FALSE}
+
+saveRDS(mysel, "mydata_clean.rds")
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b18-save}
+
+
+
+```
+
+
+########################################################################
+
+########################################################################
+
+# BEFORE YOU SUBMIT
+
+- [ ] Every Your code chunk runs without an error (or has a note about what you tried).
+- [ ] Every newly created variable has a table() check, and every value in the source variable is represented in exactly one category.
+- [ ] Steps B3, B10, and B12 are filled in.
+- [ ] Every Your answer is filled in.
+- [ ] mydata_clean.rds is saved in your project folder.

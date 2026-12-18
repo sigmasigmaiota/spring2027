@@ -1,0 +1,1016 @@
+---
+title: "Research Methods in R, Assignment 3: Logistic Regression and Table 3"
+geometry: margin=0.5in
+mainfont: Arial
+monofont: Consolas
+fontsize: 11pt
+output:
+  html_document:
+    toc: true
+    toc_float: true
+  word_document: default
+  pdf_document:
+    latex_engine: xelatex
+---
+
+```{r setup, include=FALSE}
+
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+
+```
+
+
+########################################################################
+
+########################################################################
+
+# START HERE
+
+------------------------------------------------------------------------
+
+# What you will do in Assignment 3
+
+1. Fit three logistic regression models, adding a block of variables each time.
+2. Compare the exposure odds ratio (OR) across the three models.
+3. Repeat the three models as survey analyses, using the weights and design.
+4. Build Table 3 both ways, unweighted and weighted, and compare them.
+
+
+------------------------------------------------------------------------
+
+# What Table 3 is
+
+- Model 1 (unadjusted): outcome ~ exposure
+- Model 2: Model 1 + demographic variables (age, sex, race and ethnicity, and health insurance)
+- Model 3: Model 2 + other covariates (education, income, smoking, physical activity, and body mass index [BMI])
+
+Comparing the exposure OR across the models shows how much of the unadjusted association each block of variables accounts for.
+
+
+------------------------------------------------------------------------
+
+# Key ideas
+
+- Logistic regression models a yes/no outcome.
+- Odds ratio (OR): the odds of the outcome in one group divided by the odds in the reference group, holding the other variables in the model constant.
+    - OR = 1: no association.
+    - OR above 1: higher odds. OR below 1: lower odds.
+    - 95% confidence interval (CI) includes 1: not statistically significant at the 0.05 level.
+- "Stepwise" in this course means adding variables in planned blocks, chosen in advance for subject-matter reasons (also called sequential or hierarchical model building). It is not automated stepwise selection (R's step() function), where the computer adds or drops variables by p-values. Automated selection is not recommended for choosing confounders and is not used here.
+
+
+------------------------------------------------------------------------
+
+# How this file is organized
+
+Part A (demonstration) works through every step with the Behavioral Risk Factor Surveillance System (BRFSS) 2024 file for Connecticut, New Jersey, and New York.
+
+Part B (your project) repeats each step for your own dataset. Step B4 matches Step A4, Step B5 matches Step A5, and so on.
+
+Two files. The HTML file is a reading copy: it shows Part A already run, with all of its output. Do your work in the .Rmd file.
+
+Every step uses the same labels:
+
+- Goal: What the step does, in one sentence
+- How it works: What the new functions do
+- Check: What to look for in the output
+- Change these: (Part B) What to edit in the Part A code
+- Hint: (Part B) A fill-in-the-blank version of the code. Replace every ___, then adjust it to fit your data
+- Your code: (Part B) The empty chunk where your code goes
+- Your answer: (Part B) A question to answer in a sentence or two
+
+
+------------------------------------------------------------------------
+
+# RStudio tips
+
+- Jump to a step: click the Outline button (top right of this editor pane), or the menu at the bottom left of the editor.
+- Run one chunk: click the green arrow at the top right of the chunk, or press Ctrl+Shift+Enter (Mac: Cmd+Shift+Return).
+- Run one line: put the cursor on the line and press Ctrl+Enter (Mac: Cmd+Return).
+- Run every chunk above this one: press Ctrl+Alt+P (Mac: Cmd+Option+P). Chunks depend on earlier chunks, so after restarting RStudio, run the earlier chunks first.
+- Can't find a file? Put it in the same folder as this .Rmd file, then choose Session > Set Working Directory > To Source File Location.
+
+
+------------------------------------------------------------------------
+
+# When you finish
+
+Save your completed .Rmd file and submit it. You don't need to knit it.
+
+If a chunk gives an error you can't fix, leave the code in place and write a note about what you tried.
+
+Running Step A8 (the unweighted Table 3) takes about a minute. Step A8 explains why. Every other chunk runs in seconds.
+
+
+------------------------------------------------------------------------
+
+# About the data
+
+This assignment starts from brfss_clean.rds, the cleaned file saved at the end of Assignment 1. It contains every respondent from the three states, with the survey weights, strata, and primary sampling units (PSUs) unchanged, plus the INSAMPLE flag that marks the analytic sample. Assignment 1, Step A14, explains how the weights work.
+
+
+------------------------------------------------------------------------
+
+# The demonstration research question
+
+Is diabetes (exposure) associated with ever having coronary heart disease (CHD) or a myocardial infarction (MI, heart attack) (outcome)?
+
+
+########################################################################
+
+########################################################################
+
+# PART A: DEMONSTRATION (BRFSS 2024)
+
+------------------------------------------------------------------------
+
+# A1. Load packages and the cleaned data
+
+Goal: Load the packages and read the cleaned file from Assignment 1.
+
+How it works
+
+- broom.helpers is new. gtsummary uses it to turn regression models into tables. Install it once.
+- readRDS() reads the file saved in Assignment 1, Step A18.
+- No brfss_clean.rds in your folder? Run Assignment 1 Part A, or download the file from the course GitHub page.
+
+________________________________________________________________________
+
+```{r a01-packages-data}
+
+library(tidyverse)
+library(survey)
+library(gtsummary)
+# install.packages('broom.helpers')   # run once
+library(broom.helpers)
+
+brsel <- readRDS("brfss_clean.rds")   # every respondent
+
+```
+
+More help:
+
+- readRDS(): https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/readRDS
+
+
+------------------------------------------------------------------------
+
+# A2. One sample for all three models (complete cases)
+
+Goal: Fit all three models to the same people.
+
+Why this matters
+
+- glm() drops anyone missing any variable in the model.
+- Model 3 has more variables than Model 1, so without this step, each model would use a different group of people. Differences between models could come from the change in people, not the added variables.
+- The fix: define the complete-case sample once, using every Model 3 variable, and fit all three models to it.
+
+How it works
+
+- complete.cases() is TRUE for rows with no NA in the listed columns.
+- CC is a 1/0 flag: in the analytic sample and complete for every Model 3 variable.
+- Income uses INCOME_M, which has a "Don't know/Refused/Missing" category (Assignment 1, Step A10), so missing income removes no one.
+
+________________________________________________________________________
+
+```{r a02-complete-cases}
+
+model_vars <- c("CHDMI", "DIABETES", "AGE", "SEX", "RACEETH", "INSUR",
+                "EDUC", "INCOME_M", "SMOKE", "PHYSACT", "BMI")
+
+brsel$CC <- ifelse(brsel$INSAMPLE == 1 & complete.cases(brsel[, model_vars]), 1, 0)
+
+brcc <- brsel %>% filter(CC == 1)
+
+sum(brsel$INSAMPLE)                 # analytic sample (Assignment 1)
+nrow(brcc)                          # complete cases for the models
+sum(brsel$INSAMPLE) - nrow(brcc)    # excluded for a missing covariate
+
+```
+
+Check: About 1 in 5 respondents in the analytic sample is missing at least one covariate, mostly BMI and smoking. Report this number in your methods.
+
+More help:
+
+- complete.cases(): https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/complete.cases
+
+
+------------------------------------------------------------------------
+
+# A3. Make the outcome 0/1
+
+Goal: Create CHDMI01: 1 = Yes, 0 = No.
+
+How it works
+
+- The survey model, svyglm(), needs a numeric 0/1 outcome. The same 0/1 outcome is used in both kinds of model.
+- It is added to brsel (for the survey design) and to brcc (for the unweighted models).
+
+________________________________________________________________________
+
+```{r a03-outcome01}
+
+brsel$CHDMI01 <- ifelse(brsel$CHDMI == "Yes", 1, 0)
+brcc$CHDMI01  <- ifelse(brcc$CHDMI == "Yes", 1, 0)
+
+table(brcc$CHDMI, brcc$CHDMI01)   # check: "Yes" lines up with 1
+
+```
+
+
+------------------------------------------------------------------------
+
+# A4. Model 1: unadjusted
+
+Goal: Fit outcome ~ exposure, and convert the result to an odds ratio.
+
+How it works
+
+- glm(outcome ~ exposure, family = binomial, data = ...) fits a logistic regression. family = binomial makes it logistic. Without it, glm() fits a linear regression.
+- summary() shows coefficients on the log-odds scale.
+- exp() converts them to odds ratios, and exp(confint.default()) gives 95% CIs.
+
+________________________________________________________________________
+
+```{r a04-model1}
+
+m1 <- glm(CHDMI01 ~ DIABETES, family = binomial, data = brcc)
+
+summary(m1)
+
+round(exp(cbind(OR = coef(m1), confint.default(m1))), 2)   # ORs and 95% CIs
+
+```
+
+Reading the output
+
+- The row DIABETESDiabetes compares "Diabetes" with the reference group, "No diabetes" (the first level, set in Assignment 1).
+- The odds of CHD or MI with diabetes were about 3.8 times the odds without diabetes.
+- The intercept is the odds in the reference group. It is not usually reported.
+
+Check by hand. The unadjusted OR from the 2 x 2 table is (a x d) / (b x c):
+
+________________________________________________________________________
+
+```{r a04-or-by-hand}
+
+tab_cc <- table(brcc$DIABETES, brcc$CHDMI)
+tab_cc
+(tab_cc["Diabetes", "Yes"] * tab_cc["No diabetes", "No"]) /
+  (tab_cc["Diabetes", "No"] * tab_cc["No diabetes", "Yes"])
+
+```
+
+More help:
+
+- glm(): https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/glm
+
+
+------------------------------------------------------------------------
+
+# A5. Model 2: add demographic variables
+
+Goal: Adjust for age, sex, race and ethnicity, and insurance.
+
+How it works
+
+- Add variables to the formula with +.
+- Each categorical variable (factor) gets one OR per category, compared with its reference category.
+
+________________________________________________________________________
+
+```{r a05-model2}
+
+m2 <- glm(CHDMI01 ~ DIABETES + AGE + SEX + RACEETH + INSUR,
+          family = binomial, data = brcc)
+
+round(exp(cbind(OR = coef(m2), confint.default(m2))), 2)
+
+```
+
+Check: The diabetes OR drops from about 3.8 to about 2.4.
+
+Why: people with diabetes are older (Assignment 2, Step A5), and CHD and MI become more common with age. Age is a confounder here. The OR for AGE is per year: 1.06 means about 6% higher odds for each additional year.
+
+
+------------------------------------------------------------------------
+
+# A6. Model 3: add the other covariates
+
+Goal: Also adjust for education, income, smoking, physical activity, and BMI.
+
+________________________________________________________________________
+
+```{r a06-model3}
+
+m3 <- glm(CHDMI01 ~ DIABETES + AGE + SEX + RACEETH + INSUR +
+            EDUC + INCOME_M + SMOKE + PHYSACT + BMI,
+          family = binomial, data = brcc)
+
+round(exp(cbind(OR = coef(m3), confint.default(m3))), 2)
+
+```
+
+
+------------------------------------------------------------------------
+
+# A7. Compare the exposure across models
+
+Goal: See the diabetes OR from each model side by side.
+
+How it works
+
+- coef(m)["DIABETESDiabetes"] pulls one coefficient by name: the variable name followed by the category label, with no space.
+- AIC (Akaike information criterion) is a measure of fit: lower is better.
+
+________________________________________________________________________
+
+```{r a07-compare}
+
+exposure_term <- "DIABETESDiabetes"
+
+data.frame(model = c("Model 1", "Model 2", "Model 3"),
+           OR    = round(exp(c(coef(m1)[exposure_term],
+                               coef(m2)[exposure_term],
+                               coef(m3)[exposure_term])), 2),
+           AIC   = round(c(AIC(m1), AIC(m2), AIC(m3)), 0))
+
+```
+
+Likelihood ratio test (LRT). All three models use the same respondents (Step A2), so they can be compared directly. A small p-value means the added block of variables improves the fit.
+
+________________________________________________________________________
+
+```{r a07-lrt}
+
+anova(m1, m2, m3, test = "LRT")
+
+```
+
+More help:
+
+- anova.glm(): https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova.glm
+
+
+------------------------------------------------------------------------
+
+# A8. Table 3, unweighted
+
+Goal: Put the three models side by side in one table: OR, 95% CI, and p-value.
+
+How it works
+
+- t3_labels: readable names for every variable (the same as Table 1).
+- make_t3(): a small function that turns one model into a table:
+    - tbl_regression(exponentiate = TRUE) reports ORs instead of log odds.
+    - It keeps only the labels for variables in that model.
+    - The two modify_table_styling() lines print "(ref)" in the OR column of each reference category and leave its CI blank.
+- tbl_merge() puts the three model tables side by side.
+
+Why this chunk takes about a minute: for unweighted models, tbl_regression() calculates profile-likelihood CIs, which refit each model many times. Run it once.
+
+________________________________________________________________________
+
+```{r a08-table3-unweighted}
+
+t3_labels <- list(DIABETES ~ "Diabetes",
+                  AGE      ~ "Age, years",
+                  SEX      ~ "Sex",
+                  RACEETH  ~ "Race and ethnicity",
+                  INSUR    ~ "Health insurance",
+                  EDUC     ~ "Education",
+                  INCOME_M ~ "Household income",
+                  SMOKE    ~ "Smoking",
+                  PHYSACT  ~ "Any physical activity, past 30 days",
+                  BMI      ~ "Body mass index, kg/m\u00b2")
+
+make_t3 <- function(model) {
+  in_model <- all.vars(formula(model))                              # variables in this model
+  keep     <- sapply(t3_labels, function(f) all.vars(f)[1] %in% in_model)
+  model %>%
+    tbl_regression(exponentiate = TRUE, label = t3_labels[keep]) %>%
+    modify_table_styling(columns = estimate,
+                         rows = reference_row %in% TRUE,
+                         missing_symbol = "(ref)") %>%
+    modify_table_styling(columns = conf.low,
+                         rows = reference_row %in% TRUE,
+                         missing_symbol = "")
+}
+
+t3_unweighted <- tbl_merge(tbls = list(make_t3(m1), make_t3(m2), make_t3(m3)),
+                           tab_spanner = c("**Model 1**", "**Model 2**", "**Model 3**")) %>%
+  bold_labels()
+
+t3_unweighted
+
+```
+
+More help:
+
+- tbl_regression(): https://www.danieldsjoberg.com/gtsummary/reference/tbl_regression.html
+- tbl_merge(): https://www.danieldsjoberg.com/gtsummary/reference/tbl_merge.html
+
+
+------------------------------------------------------------------------
+
+# A9. Rebuild the survey design for the models
+
+Goal: Recreate the survey design and restrict it to the complete-case sample.
+
+Remember: build the design from every respondent (brsel), then restrict it with subset(), this time to CC == 1. CHDMI01 was added to brsel in Step A3, so it is in the design.
+
+________________________________________________________________________
+
+```{r a09-design}
+
+options(survey.lonely.psu = "adjust")
+
+brdes    <- svydesign(ids = ~PSU, strata = ~STSTR, weights = ~LLCPWT,
+                      nest = TRUE, data = brsel)    # 1. every respondent
+brdes_cc <- subset(brdes, CC == 1)                  # 2. then restrict to complete cases
+
+```
+
+
+------------------------------------------------------------------------
+
+# A10. Models 1 to 3 as survey analyses
+
+Goal: Fit the same three models with the survey weights and design.
+
+How it works
+
+- svyglm() uses the same formula as glm(), with design = instead of data =.
+- family = quasibinomial() is the survey version of logistic regression. It gives the same ORs as binomial() but avoids a warning about "non-integer successes" caused by the weights.
+
+What the weights and design change
+
+- The ORs change because of the weights: each respondent counts as the number of adults they represent (Assignment 1, Step A14).
+- The CIs and p-values change because of the strata and PSUs. They are usually wider than in the unweighted models.
+
+________________________________________________________________________
+
+```{r a10-survey-models}
+
+s1 <- svyglm(CHDMI01 ~ DIABETES,
+             design = brdes_cc, family = quasibinomial())
+
+s2 <- svyglm(CHDMI01 ~ DIABETES + AGE + SEX + RACEETH + INSUR,
+             design = brdes_cc, family = quasibinomial())
+
+s3 <- svyglm(CHDMI01 ~ DIABETES + AGE + SEX + RACEETH + INSUR +
+               EDUC + INCOME_M + SMOKE + PHYSACT + BMI,
+             design = brdes_cc, family = quasibinomial())
+
+round(exp(cbind(OR = coef(s1), confint(s1))), 2)   # Model 1, survey
+round(exp(cbind(OR = coef(s3), confint(s3))), 2)   # Model 3, survey
+
+```
+
+Testing a whole categorical variable. regTermTest() tests all categories of a variable at once, giving one p-value for, say, race and ethnicity. AIC() and likelihood ratio tests are not valid for survey models.
+
+________________________________________________________________________
+
+```{r a10-regtermtest}
+
+regTermTest(s3, ~RACEETH)
+regTermTest(s3, ~INSUR)
+
+```
+
+More help:
+
+- svyglm(): https://www.rdocumentation.org/packages/survey/versions/4.4-2/topics/svyglm
+- regTermTest(): https://www.rdocumentation.org/packages/survey/versions/4.4-2/topics/regTermTest
+
+
+------------------------------------------------------------------------
+
+# A11. Table 3, weighted
+
+Goal: Build Table 3 from the survey models.
+
+The same make_t3() function from Step A8 works for svyglm() models.
+
+________________________________________________________________________
+
+```{r a11-table3-weighted}
+
+t3_weighted <- tbl_merge(tbls = list(make_t3(s1), make_t3(s2), make_t3(s3)),
+                         tab_spanner = c("**Model 1**", "**Model 2**", "**Model 3**")) %>%
+  bold_labels()
+
+t3_weighted
+
+```
+
+
+------------------------------------------------------------------------
+
+# A12. Compare unweighted and weighted results
+
+Goal: See the diabetes OR and 95% CI from all six models.
+
+How it works
+
+- or_row() is a small function that pulls the exposure OR and CI from one model.
+- rbind() stacks the rows.
+
+________________________________________________________________________
+
+```{r a12-compare}
+
+or_row <- function(model, label) {
+  ci <- exp(confint.default(model)[exposure_term, ])
+  data.frame(model = label,
+             OR    = round(exp(coef(model)[exposure_term]), 2),
+             lower = round(ci[1], 2),
+             upper = round(ci[2], 2),
+             row.names = NULL)
+}
+
+rbind(or_row(m1, "Model 1, unweighted"), or_row(s1, "Model 1, survey"),
+      or_row(m2, "Model 2, unweighted"), or_row(s2, "Model 2, survey"),
+      or_row(m3, "Model 3, unweighted"), or_row(s3, "Model 3, survey"))
+
+```
+
+Check
+
+- The unweighted and survey ORs differ most in Model 1 (the survey OR is higher) and are close after adjustment (Model 3).
+- They can differ when the weights are related to both the exposure and the outcome, as they are here through age.
+- The survey CIs are wider in every model, reflecting the survey design.
+
+Writing it up. One way to describe the main result:
+
+"After adjustment for demographic characteristics, health insurance, education, income, smoking, physical activity, and body mass index, diabetes was associated with higher odds of coronary heart disease or myocardial infarction (survey-weighted OR 2.03, 95% CI 1.76 to 2.34)."
+
+Report the numbers from your own output.
+
+
+########################################################################
+
+########################################################################
+
+# PART B: YOUR PROJECT
+
+------------------------------------------------------------------------
+
+# Before you start
+
+Use the same names as before:
+
+- brsel  ->  mysel (Your selected columns, all rows, with INSAMPLE)
+- brcc  ->  mycc (Your complete-case sample)
+- brdes, brdes_cc  ->  mydes, mydes_cc (Your survey design)
+- DIABETES  ->  your exposure
+- CHDMI  ->  your outcome
+
+Your outcome must be yes/no for logistic regression. If it is numeric, either make a yes/no version with a meaningful cut point (Assignment 1, Step A7), or ask about linear regression (glm() without family = binomial, or svyglm() without family).
+
+Each Part B step has:
+
+1. Change these: what to edit in the Part A code.
+2. Hint: a fill-in-the-blank template. Replace every ___. The hint chunk never runs, so copy it into Your code first.
+3. Your code: an empty chunk. Copy the Part A code or the hint here, then edit it.
+
+About the hints. Each hint is a starting point, not a finished answer. It is written for a typical dataset and may not apply to your data as written. Expect to rewrite and adjust it:
+
+- Add or remove lines (for example, your variable may have more or fewer categories).
+- Change the values, value labels, and variable names to match your codebook.
+- Change the approach if your variable is a different type (for example, numeric instead of categorical).
+
+Not a survey dataset? Write "Not applicable" and one sentence of explanation in Steps B9 to B12.
+
+
+------------------------------------------------------------------------
+
+# B1. Load packages and your cleaned data
+
+Change these: brsel to mysel, and "brfss_clean.rds" to "mydata_clean.rds".
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b01-hint, eval=FALSE}
+
+library(tidyverse)
+library(survey)
+library(gtsummary)
+library(broom.helpers)
+
+mysel <- readRDS("mydata_clean.rds")
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b01-packages-data}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B2. One sample for all three models
+
+First, write your three models (variable names):
+
+Model 1: outcome ~ exposure
+
+Model 2: Model 1 + ___________________________ (at least age, sex, race and ethnicity, and insurance)
+
+Model 3: Model 2 + ___________________________ (other covariates)
+
+Change these
+
+- names in model_vars <- c(...)  ->  your outcome, exposure, and every Model 3 variable
+- brsel (4 places)  ->  mysel
+- brcc (2 places)  ->  mycc
+
+If you made a "missing" category in Assignment 1 (Step B10), use that version of the variable.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b02-hint, eval=FALSE}
+
+model_vars <- c("___", "___", "AGE", "SEX", "RACEETH", "INSUR",   # outcome, exposure, ...
+                "___", "___", "___")                               # other covariates
+
+mysel$CC <- ifelse(mysel$INSAMPLE == 1 & complete.cases(mysel[, model_vars]), 1, 0)
+
+mycc <- mysel %>% filter(CC == 1)
+
+sum(mysel$INSAMPLE)
+nrow(mycc)
+sum(mysel$INSAMPLE) - nrow(mycc)
+
+# Which variable caused the most exclusions?
+myan <- filter(mysel, INSAMPLE == 1)
+colSums(is.na(myan[, model_vars]))
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b02-complete-cases}
+
+
+
+```
+
+Your answer: How many were excluded for a missing covariate, and which variable caused the most exclusions?
+
+
+------------------------------------------------------------------------
+
+# B3. Make your outcome 0/1
+
+Change these
+
+- brsel, brcc  ->  mysel, mycc
+- CHDMI  ->  your outcome
+- CHDMI01  ->  your outcome name followed by 01
+- "Yes"  ->  the label of your outcome's "yes" category
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b03-hint, eval=FALSE}
+
+mysel$___01 <- ifelse(mysel$___ == "___", 1, 0)   # outcome name, outcome, "yes" label
+mycc$___01  <- ifelse(mycc$___ == "___", 1, 0)
+
+table(mycc$___, mycc$___01)   # check
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b03-outcome01}
+
+
+
+```
+
+Check: the "yes" label lines up with 1.
+
+
+------------------------------------------------------------------------
+
+# B4. Model 1: unadjusted
+
+Change these: CHDMI01 to your 0/1 outcome, DIABETES to your exposure, and brcc to mycc. Keep the name m1.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b04-hint, eval=FALSE}
+
+m1 <- glm(___ ~ ___, family = binomial, data = mycc)   # outcome01 ~ exposure
+
+summary(m1)
+
+round(exp(cbind(OR = coef(m1), confint.default(m1))), 2)
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b04-model1}
+
+
+
+```
+
+Your answer: Interpret the exposure OR in one sentence (see "Reading the output" in Step A4).
+
+
+------------------------------------------------------------------------
+
+# B5. Model 2: add demographic variables
+
+Change these: the outcome, the exposure, brcc to mycc, and your Model 2 variables after tilde (~). Keep the name m2.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b05-hint, eval=FALSE}
+
+m2 <- glm(___ ~ ___ + AGE + SEX + RACEETH + INSUR,
+          family = binomial, data = mycc)
+
+round(exp(cbind(OR = coef(m2), confint.default(m2))), 2)
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b05-model2}
+
+
+
+```
+
+Your answer: How did the exposure OR change from Model 1, and which variable do you think accounts for most of the change? (1 to 2 sentences)
+
+
+------------------------------------------------------------------------
+
+# B6. Model 3: add the other covariates
+
+Change these: the outcome, the exposure, brcc to mycc, and your Model 3 variables after tilde (~). Keep the name m3.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b06-hint, eval=FALSE}
+
+m3 <- glm(___ ~ ___ + AGE + SEX + RACEETH + INSUR +
+            ___ + ___ + ___,
+          family = binomial, data = mycc)
+
+round(exp(cbind(OR = coef(m3), confint.default(m3))), 2)
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b06-model3}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B7. Compare your exposure across models
+
+Change these: exposure_term <- "DIABETESDiabetes" to your exposure name followed immediately by your exposed group's label, with no space (for example, "DEPRESSIONYes"). Find the exact name in the row labels of your Model 1 output (Step B4). Nothing else changes.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b07-hint, eval=FALSE}
+
+exposure_term <- "___"   # e.g. "DEPRESSIONYes"
+
+data.frame(model = c("Model 1", "Model 2", "Model 3"),
+           OR    = round(exp(c(coef(m1)[exposure_term],
+                               coef(m2)[exposure_term],
+                               coef(m3)[exposure_term])), 2),
+           AIC   = round(c(AIC(m1), AIC(m2), AIC(m3)), 0))
+
+anova(m1, m2, m3, test = "LRT")
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b07-compare}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B8. Table 3, unweighted
+
+Change these: in t3_labels, write one VARIABLE ~ "Label" line for your exposure and each covariate (copy most from your Table 1 labels). Do not include the outcome. Nothing else changes.
+
+This chunk may take a minute. Run it once.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b08-hint, eval=FALSE}
+
+t3_labels <- list(___      ~ "___",                 # exposure
+                  AGE      ~ "Age, years",
+                  SEX      ~ "Sex",
+                  RACEETH  ~ "Race and ethnicity",
+                  INSUR    ~ "Health insurance",
+                  ___      ~ "___",
+                  ___      ~ "___")                 # no comma after the last label
+
+# Copy the make_t3 function and the t3_unweighted code from Step A8 here, without changes
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b08-table3-unweighted}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B9. Rebuild your survey design for the models
+
+Change these
+
+- PSU, STSTR, LLCPWT  ->  your PSU, strata, and weight columns
+- brsel  ->  mysel
+- brdes, brdes_cc  ->  mydes, mydes_cc
+
+NHANES: use data = mysel[mysel$WTMEC2YR > 0, ] (with the weight you chose).
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b09-hint, eval=FALSE}
+
+options(survey.lonely.psu = "adjust")
+
+mydes    <- svydesign(ids = ~___, strata = ~___, weights = ~___,
+                      nest = TRUE, data = mysel)
+mydes_cc <- subset(mydes, CC == 1)
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b09-design}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B10. Your models as survey analyses
+
+Change these
+
+- s1, s2, s3: use exactly the same formulas as m1, m2, m3 (copy them from Steps B4 to B6), and change brdes_cc to mydes_cc.
+- regTermTest(): change RACEETH and INSUR to two categorical variables in your Model 3.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b10-hint, eval=FALSE}
+
+s1 <- svyglm(___ ~ ___,
+             design = mydes_cc, family = quasibinomial())
+
+s2 <- svyglm(___ ~ ___ + AGE + SEX + RACEETH + INSUR,
+             design = mydes_cc, family = quasibinomial())
+
+s3 <- svyglm(___ ~ ___ + AGE + SEX + RACEETH + INSUR + ___ + ___ + ___,
+             design = mydes_cc, family = quasibinomial())
+
+round(exp(cbind(OR = coef(s1), confint(s1))), 2)
+round(exp(cbind(OR = coef(s3), confint(s3))), 2)
+
+regTermTest(s3, ~___)
+regTermTest(s3, ~___)
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b10-survey-models}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B11. Table 3, weighted
+
+Change these: nothing, if you kept the names s1, s2, and s3 and ran Step B8 first (it creates make_t3() and t3_labels). Copy Step A11.
+
+Your code:
+
+________________________________________________________________________
+
+```{r b11-table3-weighted}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B12. Compare unweighted and weighted results
+
+Change these: nothing, if you kept the model names and set exposure_term in Step B7. Copy Step A12.
+
+Your code:
+
+________________________________________________________________________
+
+```{r b12-compare}
+
+
+
+```
+
+Your answer
+
+1. Your main result in one sentence, in the format of "Writing it up" in Step A12, using your Model 3 survey OR and 95% CI.
+2. How did the exposure OR change from Model 1 to Model 3? Do the unweighted and survey results lead to the same conclusion? (2 to 3 sentences)
+
+
+########################################################################
+
+########################################################################
+
+# BEFORE YOU SUBMIT
+
+- [ ] Every Your code chunk runs without an error (or has a note about what you tried).
+- [ ] Step B2 lists your three models and the number excluded.
+- [ ] Every Your answer is filled in.

@@ -1,0 +1,1154 @@
+---
+title: "Research Methods in R, Assignment 2: Bivariate Analyses and Table 2"
+geometry: margin=0.5in
+mainfont: Arial
+monofont: Consolas
+fontsize: 11pt
+output:
+  html_document:
+    toc: true
+    toc_float: true
+  word_document: default
+  pdf_document:
+    latex_engine: xelatex
+---
+
+```{r setup, include=FALSE}
+
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+
+```
+
+
+########################################################################
+
+########################################################################
+
+# START HERE
+
+------------------------------------------------------------------------
+
+# What you will do in Assignment 2
+
+1. Compare the exposed and unexposed groups on every Table 1 variable, including the outcome.
+2. Use a chi-square test for categorical variables, a t-test for numeric variables, and analysis of variance (ANOVA) for numeric variables across 3 or more groups.
+3. Repeat each test as a survey analysis, using the weights and design.
+4. Build Table 2 both ways, unweighted and weighted, and compare them.
+
+
+------------------------------------------------------------------------
+
+# What Table 2 is
+
+- Columns: the exposure groups (here, "No diabetes" and "Diabetes").
+- Rows: every variable in Table 1, including the outcome.
+- p-value column: for each row, tests whether that variable differs between the exposure groups.
+
+
+------------------------------------------------------------------------
+
+# Which test, when
+
+- Categorical (for example, sex, insurance, the outcome): compares percentages across exposure groups. Test: Chi-square test, chisq.test(). Survey version: Rao-Scott chi-square, svychisq().
+- Numeric (for example, age, body mass index [BMI]): compares means in 2 groups. Test: t-test, t.test(). Survey version: svyttest().
+- Numeric: compares means in 3 or more groups. Test: ANOVA, aov(). Survey version: svyglm() with regTermTest().
+
+Exceptions
+
+- Any expected count below 5 in a chi-square table? Use Fisher's exact test, fisher.test().
+- A numeric variable that is very skewed? Report the median (interquartile range, IQR) and use the Wilcoxon rank-sum test, wilcox.test(), or the Kruskal-Wallis test, kruskal.test().
+
+
+------------------------------------------------------------------------
+
+# How this file is organized
+
+Part A (demonstration) works through every step with the Behavioral Risk Factor Surveillance System (BRFSS) 2024 file for Connecticut, New Jersey, and New York.
+
+Part B (your project) repeats each step for your own dataset. Step B4 matches Step A4, Step B5 matches Step A5, and so on.
+
+Two files. The HTML file is a reading copy: it shows Part A already run, with all of its output. Do your work in the .Rmd file.
+
+Every step uses the same labels:
+
+- Goal: What the step does, in one sentence
+- How it works: What the new functions do
+- Check: What to look for in the output
+- Change these: (Part B) What to edit in the Part A code
+- Hint: (Part B) A fill-in-the-blank version of the code. Replace every ___, then adjust it to fit your data
+- Your code: (Part B) The empty chunk where your code goes
+- Your answer: (Part B) A question to answer in a sentence or two
+
+
+------------------------------------------------------------------------
+
+# RStudio tips
+
+- Jump to a step: click the Outline button (top right of this editor pane), or the menu at the bottom left of the editor.
+- Run one chunk: click the green arrow at the top right of the chunk, or press Ctrl+Shift+Enter (Mac: Cmd+Shift+Return).
+- Run one line: put the cursor on the line and press Ctrl+Enter (Mac: Cmd+Return).
+- Run every chunk above this one: press Ctrl+Alt+P (Mac: Cmd+Option+P). Chunks depend on earlier chunks, so after restarting RStudio, run the earlier chunks first.
+- Can't find a file? Put it in the same folder as this .Rmd file, then choose Session > Set Working Directory > To Source File Location.
+
+
+------------------------------------------------------------------------
+
+# When you finish
+
+Save your completed .Rmd file and submit it. You don't need to knit it.
+
+If a chunk gives an error you can't fix, leave the code in place and write a note about what you tried.
+
+Running Steps A10 and A11 (the weighted tables) takes several minutes. Step A11 explains why. Every other chunk runs in seconds.
+
+
+------------------------------------------------------------------------
+
+# About the data
+
+This assignment starts from brfss_clean.rds, the cleaned file saved at the end of Assignment 1. It contains every respondent from the three states, with the survey weights, strata, and primary sampling units (PSUs) unchanged, plus the INSAMPLE flag that marks the analytic sample. Assignment 1, Step A14, explains how the weights work.
+
+
+------------------------------------------------------------------------
+
+# The demonstration research question
+
+Is diabetes (exposure) associated with ever having coronary heart disease (CHD) or a myocardial infarction (MI, heart attack) (outcome)?
+
+
+########################################################################
+
+########################################################################
+
+# PART A: DEMONSTRATION (BRFSS 2024)
+
+------------------------------------------------------------------------
+
+# A1. Load packages and the cleaned data
+
+Goal: Load the packages and read the cleaned file from Assignment 1.
+
+How it works
+
+- readRDS() reads the file saved in Assignment 1, Step A18, with every recode and factor level intact.
+- brsel has every respondent. bran keeps only the analytic sample (INSAMPLE == 1).
+- No brfss_clean.rds in your folder? Run Assignment 1 Part A, or download the file from the course GitHub page.
+
+________________________________________________________________________
+
+```{r a01-packages-data}
+
+library(tidyverse)
+library(survey)
+library(gtsummary)
+
+brsel <- readRDS("brfss_clean.rds")             # every respondent
+bran  <- brsel %>% filter(INSAMPLE == 1)        # analytic sample
+
+nrow(brsel)
+nrow(bran)
+
+```
+
+Check: 59,792 and 58,955 rows.
+
+More help:
+
+- readRDS(): https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/readRDS
+
+
+------------------------------------------------------------------------
+
+# A2. Rebuild the survey design object
+
+Goal: Recreate the survey design exactly as in Assignment 1, Step A15.
+
+Remember: build the design from every respondent (brsel), then restrict it with subset().
+
+________________________________________________________________________
+
+```{r a02-design}
+
+options(survey.lonely.psu = "adjust")
+
+brdes    <- svydesign(ids = ~PSU, strata = ~STSTR, weights = ~LLCPWT,
+                      nest = TRUE, data = brsel)    # 1. every respondent
+brdes_an <- subset(brdes, INSAMPLE == 1)            # 2. then restrict
+
+```
+
+
+------------------------------------------------------------------------
+
+# A3. Cross-tabulate the outcome by the exposure
+
+Goal: See the percentage with the outcome in each exposure group.
+
+How it works
+
+- table(row, column) counts people in each combination. In Table 2, the exposure groups are the columns.
+- prop.table(..., margin = 2) gives column percentages: within each exposure group, the percent in each row. (margin = 1 would give row percentages.)
+
+________________________________________________________________________
+
+```{r a03-crosstab}
+
+tab_out <- table(bran$CHDMI, bran$DIABETES)   # rows: outcome; columns: exposure
+tab_out
+
+round(prop.table(tab_out, margin = 2) * 100, 1)   # column percentages
+
+```
+
+Check: About 21% of respondents with diabetes reported CHD or MI, compared with about 6% without diabetes.
+
+More help:
+
+- prop.table(): https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/prop.table
+
+
+------------------------------------------------------------------------
+
+# A4. Chi-square test (categorical variable)
+
+Goal: Test whether the column percentages differ more than chance would explain.
+
+How it works
+
+- The null hypothesis: the row variable and the exposure are independent (not associated).
+- For a 2 x 2 table, R applies a continuity correction by default. correct = FALSE gives the standard Pearson chi-square, which matches the table in Step A7.
+- $expected shows the counts expected if there were no association. Any expected count below 5? Use fisher.test(tab_out) instead.
+
+________________________________________________________________________
+
+```{r a04-chisq}
+
+chi_out <- chisq.test(tab_out, correct = FALSE)
+chi_out             # the test
+chi_out$expected    # expected counts: all should be 5 or more
+
+```
+
+The same test for a variable with more than 2 categories (race and ethnicity):
+
+________________________________________________________________________
+
+```{r a04-chisq-race}
+
+chisq.test(table(bran$RACEETH, bran$DIABETES))
+
+```
+
+More help:
+
+- chisq.test(): https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/chisq.test
+
+
+------------------------------------------------------------------------
+
+# A5. t-test (numeric variable, 2 groups)
+
+Goal: Compare mean age between the two exposure groups.
+
+How it works
+
+- t.test(numeric ~ group, data = ...): read the tilde (~) as "by" (age by diabetes status).
+- R uses the Welch t-test by default, which does not assume equal variances.
+- group_by() and summarise() give the means and standard deviations (SDs) that go in Table 2.
+
+________________________________________________________________________
+
+```{r a05-ttest}
+
+t.test(AGE ~ DIABETES, data = bran)
+
+bran %>%
+  group_by(DIABETES) %>%
+  summarise(n = n(), mean_age = mean(AGE), sd_age = sd(AGE))
+
+```
+
+Check: Respondents with diabetes were on average about 12 years older (about 14 years in the weighted estimate, Step A9). Age will matter in Assignment 3.
+
+More help:
+
+- t.test(): https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/t.test
+
+
+------------------------------------------------------------------------
+
+# A6. ANOVA (numeric variable, 3 or more groups), stratified by exposure
+
+Goal: Within each exposure group, test whether mean BMI differs across the 5 insurance groups.
+
+How it works
+
+- ANOVA compares means across 3 or more groups.
+- Stratified by exposure means the test runs separately in each exposure group.
+- filter() keeps one exposure group at a time. aov(numeric ~ group) fits the ANOVA, and summary() prints the F statistic and p-value.
+
+________________________________________________________________________
+
+```{r a06-anova}
+
+anova_diab   <- aov(BMI ~ INSUR, data = filter(bran, DIABETES == "Diabetes"))
+anova_nodiab <- aov(BMI ~ INSUR, data = filter(bran, DIABETES == "No diabetes"))
+
+summary(anova_diab)     # among respondents with diabetes
+summary(anova_nodiab)   # among respondents without diabetes
+
+```
+
+The group means in each stratum:
+
+________________________________________________________________________
+
+```{r a06-means}
+
+bran %>%
+  filter(!is.na(INSUR), !is.na(BMI)) %>%
+  group_by(DIABETES, INSUR) %>%
+  summarise(n = n(), mean_BMI = round(mean(BMI), 1), .groups = "drop")
+
+```
+
+The same comparison as a table. tbl_strata() makes one set of columns per exposure group, with the ANOVA p-value in each. In gtsummary, ANOVA is "oneway.test" with var.equal = TRUE.
+
+________________________________________________________________________
+
+```{r a06-anova-table}
+
+bran %>%
+  tbl_strata(strata = DIABETES,
+             .tbl_fun = ~ .x %>%
+               tbl_summary(by = INSUR, include = BMI,
+                           statistic = all_continuous() ~ "{mean} ({sd})",
+                           label = BMI ~ "Body mass index, kg/m\u00b2",
+                           missing = "no") %>%
+               add_p(test = all_continuous() ~ "oneway.test",
+                     test.args = all_continuous() ~ list(var.equal = TRUE)))
+
+```
+
+Good to know: with only 2 groups, ANOVA and the equal-variance t-test are the same test. The F value equals t squared:
+
+________________________________________________________________________
+
+```{r a06-anova-ttest}
+
+summary(aov(AGE ~ DIABETES, data = bran))
+t.test(AGE ~ DIABETES, data = bran, var.equal = TRUE)$statistic^2   # t squared: compare with F above
+
+```
+
+More help:
+
+- aov(): https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/aov
+- tbl_strata(): https://www.danieldsjoberg.com/gtsummary/reference/tbl_strata.html
+
+
+------------------------------------------------------------------------
+
+# A7. Table 2, unweighted
+
+Goal: Build Table 2: exposure groups as columns, every Table 1 variable as rows, with a p-value for each row.
+
+How it works
+
+- tbl_summary(by = DIABETES) makes one column per exposure group.
+- add_p() adds the p-values. test sets which test: "t.test" for numeric variables and "chisq.test.no.correct" (Step A4) for categorical variables.
+- The label list is copied from Table 1, without the exposure (it is now the column header).
+- No overall column: Table 1 already describes the whole analytic sample.
+
+________________________________________________________________________
+
+```{r a07-table2-unweighted}
+
+t2_unweighted <- bran %>%
+  select(DIABETES, CHDMI, AGE, SEX, RACEETH, INSUR,
+         EDUC, INCOME_M, SMOKE, PHYSACT, BMI) %>%
+  tbl_summary(
+    by        = DIABETES,
+    statistic = list(all_continuous()  ~ "{mean} ({sd})",
+                     all_categorical() ~ "{n} ({p}%)"),
+    digits    = list(all_continuous()  ~ 1,
+                     all_categorical() ~ c(0, 1)),
+    label     = list(CHDMI    ~ "Coronary heart disease or myocardial infarction",
+                     AGE      ~ "Age, years",
+                     SEX      ~ "Sex",
+                     RACEETH  ~ "Race and ethnicity",
+                     INSUR    ~ "Health insurance",
+                     EDUC     ~ "Education",
+                     INCOME_M ~ "Household income",
+                     SMOKE    ~ "Smoking",
+                     PHYSACT  ~ "Any physical activity, past 30 days",
+                     BMI      ~ "Body mass index, kg/m\u00b2"),
+    missing_text = "Missing") %>%
+  add_p(test = list(all_continuous()  ~ "t.test",
+                    all_categorical() ~ "chisq.test.no.correct")) %>%
+  bold_labels()
+
+t2_unweighted
+
+```
+
+More help:
+
+- add_p(): https://www.danieldsjoberg.com/gtsummary/reference/add_p.tbl_summary.html
+
+
+------------------------------------------------------------------------
+
+# A8. Survey chi-square test
+
+Goal: Repeat Step A3 and Step A4 with the survey weights and design.
+
+How it works
+
+- svytable() adds up the weights in each cell, so its column percentages are weighted.
+- svychisq() is the survey chi-square test. Its Rao-Scott correction accounts for the weights, strata, and PSUs.
+- The formula lists the two variables with +: ~ row + column.
+
+________________________________________________________________________
+
+```{r a08-svychisq}
+
+wtab_out <- svytable(~CHDMI + DIABETES, brdes_an)
+round(prop.table(wtab_out, margin = 2) * 100, 1)   # weighted column percentages
+
+svychisq(~CHDMI + DIABETES, brdes_an)
+svychisq(~RACEETH + DIABETES, brdes_an)
+
+```
+
+Check: The weighted percentages (about 19% and 5%) are lower than the unweighted ones in Step A3. Respondents with CHD or MI are mostly older, and older adults answer more often, so the weights give them less influence.
+
+More help:
+
+- svychisq(): https://www.rdocumentation.org/packages/survey/versions/4.4-2/topics/svychisq
+
+
+------------------------------------------------------------------------
+
+# A9. Survey t-test
+
+Goal: Repeat Step A5 with the survey weights and design.
+
+How it works
+
+- svyby() calculates a weighted statistic in each group: here, svymean() of age, with its standard error (SE).
+- svyttest() is the survey t-test. Same numeric ~ group formula.
+
+________________________________________________________________________
+
+```{r a09-svyttest}
+
+svyby(~AGE, ~DIABETES, brdes_an, svymean, na.rm = TRUE)
+
+svyttest(AGE ~ DIABETES, brdes_an)
+
+```
+
+More help:
+
+- svyttest(): https://www.rdocumentation.org/packages/survey/versions/4.4-2/topics/svyttest
+- svyby(): https://www.rdocumentation.org/packages/survey/versions/4.4-2/topics/svyby
+
+
+------------------------------------------------------------------------
+
+# A10. Survey ANOVA, stratified by exposure
+
+Goal: Repeat Step A6 with the survey weights and design.
+
+How it works
+
+- The survey package has no aov(). Instead, fit a survey linear regression of the numeric variable on the group variable with svyglm().
+- regTermTest() then tests whether all the group means are equal (a design-based F test).
+- subset() restricts the design to one exposure group, like filter() in Step A6.
+
+________________________________________________________________________
+
+```{r a10-svyanova}
+
+svy_anova_diab   <- svyglm(BMI ~ INSUR, design = subset(brdes_an, DIABETES == "Diabetes"))
+svy_anova_nodiab <- svyglm(BMI ~ INSUR, design = subset(brdes_an, DIABETES == "No diabetes"))
+
+regTermTest(svy_anova_diab, ~INSUR)     # among respondents with diabetes
+regTermTest(svy_anova_nodiab, ~INSUR)   # among respondents without diabetes
+
+svyby(~BMI, ~DIABETES + INSUR, brdes_an, svymean, na.rm = TRUE)   # weighted means
+
+```
+
+The same comparison as a table. svy_anova is a small function that gives gtsummary the regTermTest() p-value. Copy the function exactly; only the table code below it changes.
+
+This chunk takes a few minutes (see Step A11 for why). Run it once.
+
+________________________________________________________________________
+
+```{r a10-svyanova-table, cache=TRUE}
+
+svy_anova <- function(data, variable, by, ...) {
+  m <- svyglm(reformulate(by, response = variable), design = data)
+  tibble(p.value = as.numeric(regTermTest(m, reformulate(by))$p),
+         method  = "Design-based F test")
+}
+
+brdes_an %>%
+  tbl_strata(strata = DIABETES,
+             .tbl_fun = ~ .x %>%
+               tbl_svysummary(by = INSUR, include = BMI,
+                              statistic = all_continuous() ~ "{mean} ({sd})",
+                              label = BMI ~ "Body mass index, kg/m\u00b2",
+                              missing = "no") %>%
+               add_p(test = all_continuous() ~ svy_anova))
+
+```
+
+More help:
+
+- svyglm(): https://www.rdocumentation.org/packages/survey/versions/4.4-2/topics/svyglm
+- regTermTest(): https://www.rdocumentation.org/packages/survey/versions/4.4-2/topics/regTermTest
+
+
+------------------------------------------------------------------------
+
+# A11. Table 2, weighted
+
+Goal: Build Table 2 with the survey weights and design.
+
+How it works
+
+- tbl_svysummary(by = DIABETES) with add_p().
+- The survey tests are "svy.t.test" (Step A9) and "svy.chisq.test" (Step A8).
+- Each cell shows the number of respondents and the weighted column percent.
+
+Why this chunk is slow (several minutes)
+
+- For every category of every variable, in each exposure group, R calculates a weighted percentage and its standard error from the survey design, then runs a survey test for each row.
+- The standard errors use every stratum and PSU. In BRFSS, each respondent is their own PSU, so this file has 59,792 PSUs.
+- subset() keeps all 59,792 respondents in the design and gives the excluded ones no weight, so every calculation runs over every row. This is what keeps the standard errors correct.
+- An unweighted table only counts rows, so it takes seconds.
+
+Run it once. The finished table is saved as t2_weighted, so you don't need to run this chunk again unless you change an earlier step. The cache=TRUE in the chunk header only matters when the file is knitted.
+
+________________________________________________________________________
+
+```{r a11-table2-weighted, cache=TRUE}
+
+t2_weighted <- brdes_an %>%
+  tbl_svysummary(
+    by        = DIABETES,
+    include   = c(CHDMI, AGE, SEX, RACEETH, INSUR,
+                  EDUC, INCOME_M, SMOKE, PHYSACT, BMI),
+    statistic = list(all_continuous()  ~ "{mean} ({sd})",
+                     all_categorical() ~ "{n_unweighted} ({p}%)"),
+    digits    = list(all_continuous()  ~ 1,
+                     all_categorical() ~ c(0, 1)),
+    label     = list(CHDMI    ~ "Coronary heart disease or myocardial infarction",
+                     AGE      ~ "Age, years",
+                     SEX      ~ "Sex",
+                     RACEETH  ~ "Race and ethnicity",
+                     INSUR    ~ "Health insurance",
+                     EDUC     ~ "Education",
+                     INCOME_M ~ "Household income",
+                     SMOKE    ~ "Smoking",
+                     PHYSACT  ~ "Any physical activity, past 30 days",
+                     BMI      ~ "Body mass index, kg/m\u00b2"),
+    missing_stat = "{N_miss_unweighted}",
+    missing_text = "Missing") %>%
+  add_p(test = list(all_continuous()  ~ "svy.t.test",
+                    all_categorical() ~ "svy.chisq.test")) %>%
+  bold_labels()
+
+t2_weighted
+
+```
+
+More help:
+
+- tbl_svysummary(): https://www.danieldsjoberg.com/gtsummary/reference/tbl_svysummary.html
+
+
+------------------------------------------------------------------------
+
+# A12. Compare the two tables side by side
+
+Goal: See how the weights and design change the percentages and the p-values.
+
+________________________________________________________________________
+
+```{r a12-merge}
+
+tbl_merge(tbls = list(t2_unweighted, t2_weighted),
+          tab_spanner = c("**Unweighted, n (%)**",
+                          "**Weighted, n (weighted %)**"))
+
+```
+
+What changes, and why
+
+- Percentages and means change because of the weights (Assignment 1, Step A14).
+- P-values change because of the strata and PSUs. Survey p-values are usually larger: unequal weights and clustering make estimates less precise than a simple random sample of the same size. A difference that is "significant" without the design can lose significance with it.
+- Large samples: with more than 58,000 respondents, almost every p-value is below 0.001. A small p-value means a difference is unlikely to be chance, not that it is large or important. Look at the size of each difference too.
+
+More help:
+
+- tbl_merge(): https://www.danieldsjoberg.com/gtsummary/reference/tbl_merge.html
+
+
+------------------------------------------------------------------------
+
+# A13. Export a table to Word (optional)
+
+Goal: Save a table as a Word file, for a poster or manuscript draft.
+
+How it works
+
+- as_flex_table() converts a gtsummary table, and save_as_docx() saves it.
+- eval=FALSE means this chunk does not run on its own. Run it by hand if you want a Word copy.
+
+________________________________________________________________________
+
+```{r a13-export, eval=FALSE}
+
+# install.packages('flextable')   # run once
+library(flextable)
+
+t2_weighted %>%
+  as_flex_table() %>%
+  save_as_docx(path = "Table2_weighted.docx")
+
+```
+
+More help:
+
+- as_flex_table(): https://www.danieldsjoberg.com/gtsummary/reference/as_flex_table.html
+
+
+########################################################################
+
+########################################################################
+
+# PART B: YOUR PROJECT
+
+------------------------------------------------------------------------
+
+# Before you start
+
+Use the same names as Assignment 1:
+
+- brsel  ->  mysel (Your selected columns, all rows, with INSAMPLE)
+- bran  ->  myan (Your analytic sample)
+- brdes, brdes_an  ->  mydes, mydes_an (Your survey design)
+- DIABETES  ->  your exposure
+- CHDMI  ->  your outcome
+
+Each Part B step has:
+
+1. Change these: what to edit in the Part A code.
+2. Hint: a fill-in-the-blank template. Replace every ___. The hint chunk never runs, so copy it into Your code first.
+3. Your code: an empty chunk. Copy the Part A code or the hint here, then edit it.
+
+About the hints. Each hint is a starting point, not a finished answer. It is written for a typical dataset and may not apply to your data as written. Expect to rewrite and adjust it:
+
+- Add or remove lines (for example, your variable may have more or fewer categories).
+- Change the values, value labels, and variable names to match your codebook.
+- Change the approach if your variable is a different type (for example, numeric instead of categorical).
+
+Not a survey dataset? Write "Not applicable" and one sentence of explanation in Steps B8 to B12.
+
+
+------------------------------------------------------------------------
+
+# B1. Load packages and your cleaned data
+
+Change these
+
+- brsel  ->  mysel
+- bran  ->  myan
+- "brfss_clean.rds"  ->  "mydata_clean.rds" (saved in Assignment 1, Step B18)
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b01-hint, eval=FALSE}
+
+library(tidyverse)
+library(survey)
+library(gtsummary)
+
+mysel <- readRDS("mydata_clean.rds")
+myan  <- mysel %>% filter(INSAMPLE == 1)
+
+nrow(mysel)
+nrow(myan)
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b01-packages-data}
+
+
+
+```
+
+Check: nrow(myan) matches your analytic sample size from Assignment 1, Step B12.
+
+
+------------------------------------------------------------------------
+
+# B2. Rebuild your survey design object
+
+Change these
+
+- PSU, STSTR, LLCPWT  ->  your PSU, strata, and weight columns
+- brsel  ->  mysel
+- brdes, brdes_an  ->  mydes, mydes_an
+
+Or copy your Assignment 1, Step B15 code, which already has your design columns.
+
+NHANES: use data = mysel[mysel$WTMEC2YR > 0, ] (with the weight you chose).
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b02-hint, eval=FALSE}
+
+options(survey.lonely.psu = "adjust")
+
+mydes    <- svydesign(ids = ~___, strata = ~___, weights = ~___,
+                      nest = TRUE, data = mysel)
+mydes_an <- subset(mydes, INSAMPLE == 1)
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b02-design}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B3. Cross-tabulate your outcome by your exposure
+
+Change these: bran to myan, CHDMI to your outcome, and DIABETES to your exposure.
+
+Numeric outcome? Use a categorical covariate here instead, and test the outcome in Step B5.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b03-hint, eval=FALSE}
+
+tab_out <- table(myan$___, myan$___)   # outcome, exposure
+tab_out
+
+round(prop.table(tab_out, margin = 2) * 100, 1)
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b03-crosstab}
+
+
+
+```
+
+Your answer: Compare the percentage with the outcome in the exposed and unexposed groups (1 sentence, like the Check in Step A3).
+
+
+------------------------------------------------------------------------
+
+# B4. Chi-square test
+
+Change these
+
+- First part: nothing, if you kept the name tab_out in Step B3.
+- Second part: bran to myan, RACEETH to a categorical covariate with more than 2 categories, and DIABETES to your exposure.
+
+Look at $expected. Any count below 5? Add fisher.test(tab_out) and report that test instead.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b04-hint, eval=FALSE}
+
+chi_out <- chisq.test(tab_out, correct = FALSE)
+chi_out
+chi_out$expected
+
+chisq.test(table(myan$___, myan$___))   # covariate, exposure
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b04-chisq}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B5. t-test
+
+Change these
+
+- bran  ->  myan
+- AGE (all 3 places)  ->  a numeric variable from your Table 1 (age, if you have no other)
+- DIABETES  ->  your exposure
+
+Missing values in the numeric variable? Add na.rm = TRUE: mean(BMI, na.rm = TRUE) and sd(BMI, na.rm = TRUE).
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b05-hint, eval=FALSE}
+
+t.test(___ ~ ___, data = myan)   # numeric ~ exposure
+
+myan %>%
+  group_by(___) %>%                                       # exposure
+  summarise(n = n(),
+            mean = mean(___, na.rm = TRUE),               # numeric variable
+            sd   = sd(___, na.rm = TRUE))
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b05-ttest}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B6. ANOVA, stratified by your exposure
+
+Change these
+
+- bran  ->  myan
+- BMI  ->  a numeric variable (can be the same as Step B5)
+- INSUR  ->  a categorical variable with 3 or more categories
+- DIABETES  ->  your exposure
+- "Diabetes", "No diabetes"  ->  your exposure group labels, exactly (check with levels(myan$YOUR_EXPOSURE))
+
+You can leave out the last chunk of Step A6 (the ANOVA and t-test comparison).
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b06-hint, eval=FALSE}
+
+anova_exp   <- aov(___ ~ ___, data = filter(myan, ___ == "___"))   # exposed group
+anova_unexp <- aov(___ ~ ___, data = filter(myan, ___ == "___"))   # unexposed group
+summary(anova_exp)
+summary(anova_unexp)
+
+myan %>%
+  tbl_strata(strata = ___,                                   # exposure
+             .tbl_fun = ~ .x %>%
+               tbl_summary(by = ___, include = ___,          # group variable, numeric variable
+                           statistic = all_continuous() ~ "{mean} ({sd})",
+                           label = ___ ~ "___",
+                           missing = "no") %>%
+               add_p(test = all_continuous() ~ "oneway.test",
+                     test.args = all_continuous() ~ list(var.equal = TRUE)))
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b06-anova}
+
+
+
+```
+
+Your answer: Within each exposure group, do the means differ across the categories? (1 to 2 sentences)
+
+
+------------------------------------------------------------------------
+
+# B7. Table 2, unweighted
+
+Change these
+
+- bran  ->  myan
+- DIABETES (in select() and by =)  ->  your exposure
+- variables in select()  ->  your exposure first, then your outcome and every Table 1 variable
+- label = list(...)  ->  your Table 1 labels (Assignment 1, Step B13), without the exposure
+
+An expected count below 5 in Step B4? Give that variable Fisher's test: add SMALLVAR ~ "fisher.test" inside add_p(test = list(...)).
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b07-hint, eval=FALSE}
+
+t2_unweighted <- myan %>%
+  select(___, ___, AGE, SEX, RACEETH, INSUR, ___, ___) %>%   # exposure first
+  tbl_summary(
+    by        = ___,                                           # exposure
+    statistic = list(all_continuous()  ~ "{mean} ({sd})",
+                     all_categorical() ~ "{n} ({p}%)"),
+    digits    = list(all_continuous()  ~ 1,
+                     all_categorical() ~ c(0, 1)),
+    label     = list(___      ~ "___",                         # outcome
+                     AGE      ~ "Age, years",
+                     SEX      ~ "Sex",
+                     RACEETH  ~ "Race and ethnicity",
+                     INSUR    ~ "Health insurance",
+                     ___      ~ "___",
+                     ___      ~ "___"),                        # no comma after the last label
+    missing_text = "Missing") %>%
+  add_p(test = list(all_continuous()  ~ "t.test",
+                    all_categorical() ~ "chisq.test.no.correct")) %>%
+  bold_labels()
+
+t2_unweighted
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b07-table2-unweighted}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B8. Survey chi-square test
+
+Change these: brdes_an to mydes_an (3 places), CHDMI to your outcome, RACEETH to the covariate from Step B4, and DIABETES to your exposure.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b08-hint, eval=FALSE}
+
+wtab_out <- svytable(~___ + ___, mydes_an)   # outcome + exposure
+round(prop.table(wtab_out, margin = 2) * 100, 1)
+
+svychisq(~___ + ___, mydes_an)   # outcome + exposure
+svychisq(~___ + ___, mydes_an)   # covariate + exposure
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b08-svychisq}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B9. Survey t-test
+
+Change these: AGE to the numeric variable from Step B5, DIABETES to your exposure, and brdes_an to mydes_an.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b09-hint, eval=FALSE}
+
+svyby(~___, ~___, mydes_an, svymean, na.rm = TRUE)   # numeric, exposure
+
+svyttest(___ ~ ___, mydes_an)                        # numeric ~ exposure
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b09-svyttest}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B10. Survey ANOVA, stratified by your exposure
+
+Change these
+
+- First chunk: change BMI, INSUR, DIABETES, and the two exposure labels as in Step B6, and brdes_an to mydes_an.
+- svy_anova function: copy it without changes.
+- Table: change brdes_an, DIABETES, INSUR, BMI, and the label line as in Step B6.
+
+This chunk takes a few minutes. Run it once.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b10-hint, eval=FALSE}
+
+svy_anova_exp   <- svyglm(___ ~ ___, design = subset(mydes_an, ___ == "___"))
+svy_anova_unexp <- svyglm(___ ~ ___, design = subset(mydes_an, ___ == "___"))
+regTermTest(svy_anova_exp, ~___)     # group variable
+regTermTest(svy_anova_unexp, ~___)
+
+# Copy the svy_anova function from Step A10 here, without changes
+
+mydes_an %>%
+  tbl_strata(strata = ___,
+             .tbl_fun = ~ .x %>%
+               tbl_svysummary(by = ___, include = ___,
+                              statistic = all_continuous() ~ "{mean} ({sd})",
+                              label = ___ ~ "___",
+                              missing = "no") %>%
+               add_p(test = all_continuous() ~ svy_anova))
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b10-svyanova}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B11. Table 2, weighted
+
+Change these
+
+- brdes_an  ->  mydes_an
+- DIABETES  ->  your exposure
+- variables in include = c(...)  ->  your outcome and every Table 1 variable (not the exposure)
+- label = list(...)  ->  the same list as Step B7
+
+This chunk takes several minutes (see Step A11). Run it once.
+
+Hint: fill-in-the-blank template. This chunk does not run, and it may not apply to your data as written. Copy it into Your code, replace every ___, then rewrite and adjust it to fit your variables.
+
+________________________________________________________________________
+
+```{r b11-hint, eval=FALSE}
+
+t2_weighted <- mydes_an %>%
+  tbl_svysummary(
+    by        = ___,                                             # exposure
+    include   = c(___, AGE, SEX, RACEETH, INSUR, ___, ___),      # not the exposure
+    statistic = list(all_continuous()  ~ "{mean} ({sd})",
+                     all_categorical() ~ "{n_unweighted} ({p}%)"),
+    digits    = list(all_continuous()  ~ 1,
+                     all_categorical() ~ c(0, 1)),
+    label     = list(___ ~ "___"),        # paste your label list from Step B7
+    missing_stat = "{N_miss_unweighted}",
+    missing_text = "Missing") %>%
+  add_p(test = list(all_continuous()  ~ "svy.t.test",
+                    all_categorical() ~ "svy.chisq.test")) %>%
+  bold_labels()
+
+t2_weighted
+
+```
+
+
+Your code:
+
+________________________________________________________________________
+
+```{r b11-table2-weighted}
+
+
+
+```
+
+
+------------------------------------------------------------------------
+
+# B12. Compare your two tables side by side
+
+Change these: nothing, if you kept the names t2_unweighted and t2_weighted. Copy Step A12.
+
+Your code:
+
+________________________________________________________________________
+
+```{r b12-merge}
+
+
+
+```
+
+Your answer (2 to 4 sentences):
+
+1. Which variables differ between your exposed and unexposed groups?
+2. Does any p-value change from below 0.05 to 0.05 or above (or the reverse) with the survey design?
+3. Which variables do you expect to adjust for in Assignment 3, and why?
+
+
+########################################################################
+
+########################################################################
+
+# BEFORE YOU SUBMIT
+
+- [ ] Every Your code chunk runs without an error (or has a note about what you tried).
+- [ ] Step B4: you checked the expected counts.
+- [ ] Every Your answer is filled in.
